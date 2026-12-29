@@ -821,6 +821,111 @@ select {
   contain-intrinsic-block-size: auto 340px;
 }
 
+/* Hidrometría real INA/PNA, barra de cotas y zonificación topológica */
+.hydrology-station-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.gauge-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gauge-bar-track {
+  position: relative;
+  width: 100%;
+  height: 14px;
+  border-radius: var(--radius-pill);
+  background-color: var(--border-subtle);
+  overflow: visible;
+}
+
+.gauge-bar-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+}
+
+.gauge-fill-low {
+  background-color: var(--risk-low-border);
+}
+
+.gauge-fill-moderate {
+  background-color: var(--risk-moderate-border);
+}
+
+.gauge-fill-high {
+  background-color: var(--risk-high-border);
+}
+
+.gauge-fill-very_high {
+  background-color: var(--risk-very-high-border);
+}
+
+.gauge-marker {
+  position: absolute;
+  top: -3px;
+  width: 3px;
+  height: 20px;
+  border-radius: 2px;
+  transform: translateX(-50%);
+}
+
+.gauge-marker-alert {
+  background-color: var(--risk-high-border);
+}
+
+.gauge-marker-evac {
+  background-color: var(--risk-very-high-border);
+}
+
+.gauge-bar-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.topo-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-2);
+}
+
+@media (min-width: 720px) {
+  .topo-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.topo-card {
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.stations-table {
+  --label-2: 'Altura';
+  --label-3: 'Var. 24 h';
+  --label-4: 'Alerta / Evac.';
+  --label-5: 'Estado';
+  --label-6: 'Lectura (UTC-3)';
+}
+
+.station-row-primary {
+  background-color: var(--info-bg);
+}
+
 .map-canvas {
   width: 100%;
   height: 100%;

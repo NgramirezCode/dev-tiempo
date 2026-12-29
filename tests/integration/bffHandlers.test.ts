@@ -1,6 +1,8 @@
+import { resetInaHydrologyState } from '../../api/_lib/adapters/inaHydrology';
 import { handleFloodRequest } from '../../api/flood/index';
 import { handleGeocodeRequest } from '../../api/geocode/index';
 import { handleHealthRequest } from '../../api/health/index';
+import { handleHydrologyStationsRequest } from '../../api/hydrology/stations';
 import { handleAirQualityRequest } from '../../api/weather/air-quality';
 import { handleWeatherRequest } from '../../api/weather/index';
 import { handleWildfireHotspotsRequest } from '../../api/wildfire/hotspots';
@@ -8,7 +10,9 @@ import { handleWildfireRequest } from '../../api/wildfire/index';
 import {
   buildAirQualityFixture,
   buildFloodFixture,
+  buildInaWfsCorridorFixture,
   buildOpenMeteoForecastFixture,
+  INA_A5_SAN_PEDRO_SERIES_FIXTURE,
   MET_NORWAY_COMPACT_SAN_PEDRO,
   NASA_FIRMS_NOAA20_CSV,
   NASA_FIRMS_SNPP_CSV,
@@ -135,7 +139,36 @@ describe('Integración de endpoints BFF (/api/*)', () => {
     expect(body.current.category).toBe('high');
   });
 
-  it('GET /api/flood combina GloFAS + lluvia y degrada limpiamente si falla GloFAS', async () => {
+  it('GET /api/flood prioriza escala real INA cuando responde y degrada a GloFAS/pluvial si INA o GloFAS fallan', async () => {
+    resetInaHydrologyState();
+    const inaAndFloodFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('alerta.ina.gob.ar/geoserver/ows')) {
+        return jsonRes(buildInaWfsCorridorFixture());
+      }
+      if (url.includes('flood-api.open-meteo.com')) {
+        return jsonRes(buildFloodFixture('surge', '2026-12-29'));
+      }
+      return jsonRes(buildOpenMeteoForecastFixture());
+    });
+
+    const req = new Request('http://localhost/api/flood?lat=-33.68&lon=-59.67');
+    const inaRes = await handleFloodRequest(
+      req,
+      { HYDROLOGY_INA_ENABLED: 'true' },
+      inaAndFloodFetch,
+    );
+    expect(inaRes.status).toBe(200);
+    expect(inaRes.headers.get('cache-control')).toBe(
+      'public, s-maxage=1800, stale-while-revalidate=7200',
+    );
+    const inaBody = await inaRes.json();
+    expect(inaBody.hydrologySource).toBe('ina_real_gauge');
+    expect(inaBody.primaryStation.name).toBe('San Pedro');
+    expect(inaBody.primaryStation.heightM).toBe(3.17);
+    expect(inaBody.corridorStations.length).toBeGreaterThanOrEqual(5);
+
+    // Con INA apagado por feature flag -> usa GloFAS calibrado (3 h / 12 h SWR)
     const okFetch = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
       if (url.includes('flood-api.open-meteo.com')) {
@@ -144,18 +177,18 @@ describe('Integración de endpoints BFF (/api/*)', () => {
       return jsonRes(buildOpenMeteoForecastFixture());
     });
 
-    const req = new Request('http://localhost/api/flood?lat=-33.68&lon=-59.67');
-    const okRes = await handleFloodRequest(req, {}, okFetch);
+    const okRes = await handleFloodRequest(req, { HYDROLOGY_INA_ENABLED: 'false' }, okFetch);
     expect(okRes.status).toBe(200);
     expect(okRes.headers.get('cache-control')).toBe(
       'public, s-maxage=10800, stale-while-revalidate=43200',
     );
     const okBody = await okRes.json();
+    expect(okBody.hydrologySource).toBe('glofas_fallback');
     expect(okBody.fluvialApplicable).toBe(true);
     // El fixture 'surge' desciende en pronóstico -> tope preventivo 'high' (74) sin confirmación de escala real
     expect(okBody.level).toBe('high');
 
-    // Fallo solo de GloFAS -> degrada a solo pluvial sin 500
+    // Fallo de GloFAS con INA deshabilitado -> degrada a solo pluvial sin 500
     const degradedFetch = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
       if (url.includes('flood-api.open-meteo.com')) {
@@ -163,12 +196,59 @@ describe('Integración de endpoints BFF (/api/*)', () => {
       }
       return jsonRes(buildOpenMeteoForecastFixture({ rain24h: 60 }));
     });
-    const degRes = await handleFloodRequest(req, {}, degradedFetch);
+    const degRes = await handleFloodRequest(req, { HYDROLOGY_INA_ENABLED: 'false' }, degradedFetch);
     expect(degRes.status).toBe(200);
     const degBody = await degRes.json();
     expect(degBody.status).toBe('degraded');
     expect(degBody.fluvialSubIndex).toBeNull();
     expect(degBody.level).toBe('high');
+  });
+
+  it('GET /api/hydrology/stations cachea 30 m/2 h, soporta fallback /a5 San Pedro y respeta feature flag', async () => {
+    resetInaHydrologyState();
+    const wfsFetch = vi.fn<typeof fetch>(async () => jsonRes(buildInaWfsCorridorFixture()));
+    const res = await handleHydrologyStationsRequest(
+      new Request('http://localhost/api/hydrology/stations'),
+      { HYDROLOGY_INA_ENABLED: 'true' },
+      wfsFetch,
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe(
+      'public, s-maxage=1800, stale-while-revalidate=7200',
+    );
+    const body = await res.json();
+    expect(body.enabled).toBe(true);
+    expect(body.stations.some((s: { name: string }) => s.name === 'San Pedro')).toBe(true);
+
+    // Fallback /a5 cuando falla WFS
+    resetInaHydrologyState();
+    const a5FallbackFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('/geoserver/ows')) return new Response('WFS Down', { status: 503 });
+      if (url.includes('/a5/obs/puntual/series/38/observaciones')) {
+        return jsonRes(INA_A5_SAN_PEDRO_SERIES_FIXTURE);
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+    const fbRes = await handleHydrologyStationsRequest(
+      new Request('http://localhost/api/hydrology/stations?lat=-33.68&lon=-59.67'),
+      { HYDROLOGY_INA_ENABLED: 'true' },
+      a5FallbackFetch,
+    );
+    expect(fbRes.status).toBe(200);
+    const fbBody = await fbRes.json();
+    expect(fbBody.status).toBe('degraded');
+    expect(fbBody.stations).toHaveLength(1);
+    expect(fbBody.stations[0].heightM).toBe(3.17);
+
+    // Feature flag apagado -> no-store
+    const offRes = await handleHydrologyStationsRequest(
+      new Request('http://localhost/api/hydrology/stations'),
+      { HYDROLOGY_INA_ENABLED: 'false' },
+    );
+    expect(offRes.status).toBe(200);
+    expect(offRes.headers.get('cache-control')).toBe('no-store');
+    expect((await offRes.json()).enabled).toBe(false);
   });
 
   it('GET /api/wildfire y /hotspots devuelven estado tipado MISSING_CONFIG cuando falta FIRMS_MAP_KEY', async () => {

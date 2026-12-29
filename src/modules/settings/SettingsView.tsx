@@ -177,7 +177,17 @@ export function SettingsView({
             <strong>{airQuality ? 'Operativo' : 'No disponible'}</strong>
           </li>
           <li className="factor-row">
-            <span>Hidrología (GloFAS v4)</span>
+            <span>Hidrometría real (INA SIyAH / PNA)</span>
+            <strong>
+              {flood?.primaryStation
+                ? `Operativo (${flood.primaryStation.name})`
+                : flood?.corridorStations && flood.corridorStations.length > 0
+                  ? `Corredor Paraná (${flood.corridorStations.length} puertos)`
+                  : 'Respaldo GloFAS'}
+            </strong>
+          </li>
+          <li className="factor-row">
+            <span>Hidrología de cuenca (GloFAS v4)</span>
             <strong>
               {flood ? (flood.status === 'ok' ? 'Operativo' : 'Parcial') : 'Sin datos'}
             </strong>
@@ -243,6 +253,29 @@ export function SettingsView({
               }}
             >
               <span>ODbL</span>
+              <ExternalLink size={13} aria-hidden="true" />
+            </a>
+          </li>
+          <li className="factor-row" style={{ alignItems: 'flex-start' }}>
+            <div>
+              <strong>Prefectura Naval Argentina (Alturas de Ríos)</strong>
+              <p className="meta-text">
+                Consulta oficial directa de alturas en puertos del Río Paraná, Delta y Río de la
+                Plata.
+              </p>
+            </div>
+            <a
+              href={OFFICIAL_URLS.pnaAlturas}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                fontSize: '0.8125rem',
+              }}
+            >
+              <span>Ver PNA</span>
               <ExternalLink size={13} aria-hidden="true" />
             </a>
           </li>

@@ -121,9 +121,11 @@ const MOCK_WEATHER = {
 const MOCK_FLOOD = {
   location: { latitude: -33.68, longitude: -59.67, isInPba: true },
   level: 'moderate',
-  score: 38,
+  score: 46,
   pluvialSubIndex: 22,
-  fluvialSubIndex: 35,
+  fluvialSubIndex: 46,
+  gaugeSubIndex: 46,
+  hydrologySource: 'ina_real_gauge',
   fluvialApplicable: true,
   pluvialMetrics: { rain24hMm: 18.4, rain72hMm: 32.6, rain7dAntecedentMm: 35.0 },
   fluvialMetrics: {
@@ -136,6 +138,121 @@ const MOCK_FLOOD = {
     baselineMaxM3s: 42657,
     ratioToMedian: 1.46,
     trend3dPct: 6.2,
+  },
+  primaryStation: {
+    stationId: 'ina-38',
+    externalPortId: '320',
+    seriesId: 38,
+    name: 'San Pedro',
+    river: 'Riacho San Pedro / Paraná',
+    latitude: -33.6745,
+    longitude: -59.6497,
+    distanceKm: 1.9,
+    role: 'primary',
+    corridorOrder: 7,
+    heightM: 3.17,
+    previousHeightM: 3.12,
+    delta24hM: 0.05,
+    trend: 'rising',
+    officialStatus: 'normal',
+    alertLevelM: 3.4,
+    evacuationLevelM: 3.6,
+    lowWaterLevelM: 0.84,
+    zeroIgnM: 0.714,
+    marginToAlertM: 0.23,
+    marginToEvacuationM: 0.43,
+    observedAt: '2026-12-29T03:00:00Z',
+    isStale: false,
+    telemetryKind: 'pna_scale',
+    source: {
+      sourceId: 'ina-siyah',
+      sourceName: 'INA SIyAH (Red PNA / SAT2)',
+      license: 'Datos públicos INA/PNA (sin SLA)',
+      licenseUrl: 'https://www.ina.gob.ar/alerta/',
+      sourceUrl: 'https://alerta.ina.gob.ar/',
+      fetchedAt: NOW_ISO,
+      dataTimestamp: '2026-12-29T03:00:00Z',
+      isFallback: false,
+      isStale: false,
+    },
+  },
+  corridorStations: [
+    {
+      stationId: 'ina-38',
+      externalPortId: '320',
+      seriesId: 38,
+      name: 'San Pedro',
+      river: 'Riacho San Pedro / Paraná',
+      latitude: -33.6745,
+      longitude: -59.6497,
+      distanceKm: 1.9,
+      role: 'primary',
+      corridorOrder: 7,
+      heightM: 3.17,
+      previousHeightM: 3.12,
+      delta24hM: 0.05,
+      trend: 'rising',
+      officialStatus: 'normal',
+      alertLevelM: 3.4,
+      evacuationLevelM: 3.6,
+      lowWaterLevelM: 0.84,
+      zeroIgnM: 0.714,
+      marginToAlertM: 0.23,
+      marginToEvacuationM: 0.43,
+      observedAt: '2026-12-29T03:00:00Z',
+      isStale: false,
+      telemetryKind: 'pna_scale',
+      source: {
+        sourceId: 'ina-siyah',
+        sourceName: 'INA SIyAH (Red PNA / SAT2)',
+        license: 'Datos públicos INA/PNA (sin SLA)',
+        licenseUrl: 'https://www.ina.gob.ar/alerta/',
+        sourceUrl: 'https://alerta.ina.gob.ar/',
+        fetchedAt: NOW_ISO,
+        dataTimestamp: '2026-12-29T03:00:00Z',
+        isFallback: false,
+        isStale: false,
+      },
+    },
+  ],
+  sudestadaMetrics: {
+    active: false,
+    severity: 'none',
+    sustainedSeWindKmh: null,
+    maxSeGustKmh: null,
+    durationHoursNext24h: 0,
+    dominantDirectionDeg: null,
+    bonusPoints: 0,
+  },
+  topographicZones: [
+    {
+      zone: 'bluff_urban',
+      labelEs: 'Casco urbano (barranca)',
+      elevationHintEs: '~20–30 m s.n.m.',
+      level: 'low',
+      score: 22,
+      summaryEs: 'Protegido de crecidas fluviales directas.',
+    },
+    {
+      zone: 'riverfront_lowland',
+      labelEs: 'Costanera, puerto y bajos ribereños',
+      elevationHintEs: '~0–4 m s.n.m.',
+      level: 'moderate',
+      score: 46,
+      summaryEs: 'Responde a la altura en San Pedro (3,17 m).',
+    },
+    {
+      zone: 'delta_islands',
+      labelEs: 'Islas del Delta y canales',
+      elevationHintEs: '~0–3 m s.n.m.',
+      level: 'high',
+      score: 54,
+      summaryEs: 'Máxima sensibilidad ante crecidas del Paraná.',
+    },
+  ],
+  officialLinks: {
+    ina: 'https://alerta.ina.gob.ar/',
+    pna: 'https://contenidosweb.prefecturanaval.gob.ar/alturas/',
   },
   dischargeSeries: [
     {
@@ -363,6 +480,7 @@ test('Flujo principal completo: San Pedro, riesgos, mapa, favoritos, tema oscuro
   await expect(
     page.getByRole('heading', { name: 'Riesgo de Inundación', exact: true }),
   ).toBeVisible();
+  await expect(page.getByText(/3,17 m/).first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Incendios y Humo', exact: true })).toBeVisible();
   await expect(page.getByText(/Open-Meteo Forecast/)).toBeVisible();
   await expect(page.getByText(/UTC-3/).first()).toBeVisible();
@@ -381,6 +499,10 @@ test('Flujo principal completo: San Pedro, riesgos, mapa, favoritos, tema oscuro
   await hotspotsLayerBtn.click();
   await expect(hotspotsLayerBtn).toHaveAttribute('aria-pressed', 'false');
   await hotspotsLayerBtn.click();
+
+  const stationsLayerBtn = page.getByRole('button', { name: /Estaciones INA\/PNA/ });
+  await expect(stationsLayerBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText(/Estaciones hidrométricas INA SIyAH/)).toBeVisible();
 
   // Verificar que la tabla accesible muestra el foco VIIRS NOAA-20 (fallback automático o toggle)
   await expect(page.getByText('NOAA-20')).toBeVisible();

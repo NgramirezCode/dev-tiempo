@@ -1,5 +1,12 @@
-import { formatDischargeM3s, formatPrecipitationMm } from '@shared/risk/units';
+import { RISK_LEVEL_LABELS_ES } from '@shared/risk/scoring';
+import {
+  formatDischargeM3s,
+  formatHeightM,
+  formatPrecipitationMm,
+  formatSignedDeltaM,
+} from '@shared/risk/units';
 import type { FloodRiskSnapshot } from '@shared/schemas/flood';
+import type { HydrologyTrend } from '@shared/schemas/hydrology';
 import { ChevronRight, RefreshCw, Waves } from 'lucide-react';
 import { RiskBadge } from '@/components/RiskBadge';
 import { MESSAGES_ES_AR } from '@/i18n/es-AR';
@@ -12,6 +19,13 @@ interface FloodCardProps {
   onOpenDetail: () => void;
   onRetry: () => void;
 }
+
+const TREND_SHORT_ES: Record<HydrologyTrend, string> = {
+  rising: 'Crece',
+  steady: 'Estac.',
+  falling: 'Baja',
+  unknown: '',
+};
 
 export function FloodCard({ flood, loading, error, onOpenDetail, onRetry }: FloodCardProps) {
   if (loading && !flood) {
@@ -49,6 +63,11 @@ export function FloodCard({ flood, loading, error, onOpenDetail, onRetry }: Floo
     );
   }
 
+  const station = flood.primaryStation ?? null;
+  const bluffZone = flood.topographicZones?.find((z) => z.zone === 'bluff_urban');
+  const riverfrontZone = flood.topographicZones?.find((z) => z.zone === 'riverfront_lowland');
+  const trendLabel = station ? TREND_SHORT_ES[station.trend] : '';
+
   return (
     <section className="card card-interactive-section" aria-labelledby="flood-card-heading">
       <div className="card-header" style={{ width: '100%' }}>
@@ -66,20 +85,40 @@ export function FloodCard({ flood, loading, error, onOpenDetail, onRetry }: Floo
         style={{ width: '100%', gridTemplateColumns: 'repeat(2, 1fr)' }}
       >
         <div className="metric-item">
+          <span className="metric-label">
+            {station ? `Puerto ${station.name} (INA)` : MESSAGES_ES_AR.flood.currentDischarge}
+          </span>
+          <span className="metric-value tabular-nums">
+            {station
+              ? `${formatHeightM(station.heightM)}${trendLabel ? ` · ${trendLabel}` : ''}`
+              : flood.fluvialApplicable
+                ? formatDischargeM3s(flood.fluvialMetrics.currentDischargeM3s)
+                : 'Solo pluvial'}
+          </span>
+          {station && station.alertLevelM !== null && (
+            <span className="meta-text tabular-nums">
+              Alerta {formatHeightM(station.alertLevelM)}
+              {station.delta24hM !== null ? ` (${formatSignedDeltaM(station.delta24hM)} 24 h)` : ''}
+            </span>
+          )}
+        </div>
+        <div className="metric-item">
           <span className="metric-label">{MESSAGES_ES_AR.flood.rain24h}</span>
           <span className="metric-value tabular-nums">
             {formatPrecipitationMm(flood.pluvialMetrics.rain24hMm)}
           </span>
-        </div>
-        <div className="metric-item">
-          <span className="metric-label">{MESSAGES_ES_AR.flood.currentDischarge}</span>
-          <span className="metric-value tabular-nums">
-            {flood.fluvialApplicable
-              ? formatDischargeM3s(flood.fluvialMetrics.currentDischargeM3s)
-              : 'Solo pluvial'}
-          </span>
+          {flood.sudestadaMetrics?.active && (
+            <span className="meta-text">Sudestada SE/S activa</span>
+          )}
         </div>
       </div>
+
+      {bluffZone && riverfrontZone && (
+        <div className="meta-text">
+          Barranca (urbano): <strong>{RISK_LEVEL_LABELS_ES[bluffZone.level]}</strong> ·
+          Costanera/Islas: <strong>{RISK_LEVEL_LABELS_ES[riverfrontZone.level]}</strong>
+        </div>
+      )}
 
       <div
         className="meta-text"

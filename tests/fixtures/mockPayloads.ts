@@ -281,3 +281,176 @@ export const OPEN_METEO_GEOCODE_SAN_PEDRO = {
     },
   ],
 };
+
+export function buildInaWfsCorridorFixture(observedIso = new Date().toISOString()) {
+  const mkFeature = (props: {
+    unid: number;
+    series_id: number;
+    nombre: string;
+    tabla: string;
+    valor: number;
+    valor_precedente: number;
+    tendencia: string;
+    estado: string;
+    alerta: number;
+    evac: number;
+    bajas: number | null;
+    cero_ign: number | null;
+    lon: number;
+    lat: number;
+    fecha?: string;
+  }) => ({
+    type: 'Feature',
+    id: `ultimas_alturas_con_timeseries.${props.unid}`,
+    geometry: {
+      type: 'Point',
+      coordinates: [props.lon, props.lat],
+    },
+    properties: {
+      unid: props.unid,
+      series_id: props.series_id,
+      nombre: props.nombre,
+      tabla: props.tabla,
+      valor: props.valor,
+      valor_precedente: props.valor_precedente,
+      fecha: props.fecha ?? observedIso,
+      timeend: props.fecha ?? observedIso,
+      tendencia: props.tendencia,
+      estado: props.estado,
+      nivel_de_alerta: props.alerta,
+      nivel_de_evacuacion: props.evac,
+      nivel_de_aguas_bajas: props.bajas,
+      cero_ign: props.cero_ign,
+      timeseries: JSON.stringify([
+        ['2026-12-28T03:00:00.000Z', String(props.valor_precedente)],
+        [props.fecha ?? observedIso, String(props.valor)],
+      ]),
+    },
+  });
+
+  const fresherSat2Iso = new Date(Date.parse(observedIso) + 3_600_000).toISOString();
+
+  return {
+    type: 'FeatureCollection',
+    features: [
+      mkFeature({
+        unid: 31,
+        series_id: 31,
+        nombre: 'Diamante',
+        tabla: 'alturas_prefe',
+        valor: 5.82,
+        valor_precedente: 5.79,
+        tendencia: 'crece',
+        estado: 'evacuación',
+        alerta: 5.3,
+        evac: 5.5,
+        bajas: null,
+        cero_ign: null,
+        lon: -60.65,
+        lat: -32.066,
+      }),
+      mkFeature({
+        unid: 34,
+        series_id: 34,
+        nombre: 'Rosario',
+        tabla: 'alturas_prefe',
+        valor: 5.09,
+        valor_precedente: 5.04,
+        tendencia: 'crece',
+        estado: 'alerta',
+        alerta: 5.0,
+        evac: 5.25,
+        bajas: 1.64,
+        cero_ign: 2.923,
+        lon: -60.6308,
+        lat: -32.9433,
+      }),
+      mkFeature({
+        unid: 5893,
+        series_id: 29435,
+        nombre: 'Paraná - Rosario',
+        tabla: 'sat2',
+        valor: 5.03,
+        valor_precedente: 4.98,
+        tendencia: 'crece',
+        estado: 'alerta',
+        alerta: 5.0,
+        evac: 5.25,
+        bajas: 1.64,
+        cero_ign: 2.923,
+        lon: -60.6256,
+        lat: -32.9514,
+        fecha: fresherSat2Iso,
+      }),
+      mkFeature({
+        unid: 37,
+        series_id: 37,
+        nombre: 'Ramallo',
+        tabla: 'alturas_prefe',
+        valor: 3.69,
+        valor_precedente: 3.66,
+        tendencia: 'crece',
+        estado: 'alerta',
+        alerta: 3.5,
+        evac: 4.0,
+        bajas: 1.1,
+        cero_ign: 1.642,
+        lon: -59.9957,
+        lat: -33.4781,
+      }),
+      mkFeature({
+        unid: 38,
+        series_id: 38,
+        nombre: 'San Pedro',
+        tabla: 'alturas_prefe',
+        valor: 3.17,
+        valor_precedente: 3.12,
+        tendencia: 'crece',
+        estado: 'normal',
+        alerta: 3.4000000953674316,
+        evac: 3.5999999046325684,
+        bajas: 0.8399999737739563,
+        cero_ign: 0.714,
+        lon: -59.6497,
+        lat: -33.6745,
+      }),
+      mkFeature({
+        unid: 39,
+        series_id: 39,
+        nombre: 'Baradero',
+        tabla: 'alturas_prefe',
+        valor: 2.93,
+        valor_precedente: 2.9,
+        tendencia: 'crece',
+        estado: 'alerta',
+        alerta: 2.7,
+        evac: 3.1,
+        bajas: 0.7,
+        cero_ign: 0.641,
+        lon: -59.4956,
+        lat: -33.8007,
+      }),
+      mkFeature({
+        unid: 40,
+        series_id: 40,
+        nombre: 'Zárate',
+        tabla: 'alturas_prefe',
+        valor: 1.6,
+        valor_precedente: 1.82,
+        tendencia: 'baja',
+        estado: 'normal',
+        alerta: 2.0,
+        evac: 2.2,
+        bajas: 0.25,
+        cero_ign: 0.243,
+        lon: -59.0109,
+        lat: -34.0988,
+      }),
+    ],
+  };
+}
+
+export const INA_A5_SAN_PEDRO_SERIES_FIXTURE = [
+  { series_id: 38, timestart: '2026-12-28T03:00:00.000Z', valor: 3.12 },
+  { series_id: 38, timestart: '2026-12-29T03:00:00.000Z', valor: 3.17 },
+];

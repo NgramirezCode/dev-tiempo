@@ -1,0 +1,339 @@
+import { PARANA_CORRIDOR_STATIONS } from '@shared/constants/hydrology';
+import { SOURCE_CATALOG } from '@shared/constants/sources';
+import { generateEstimatedAlerts } from '@shared/risk/estimatedAlerts';
+import {
+  computeGaugeSubIndex,
+  evaluateFloodRisk,
+  evaluateSudestadaRisk,
+} from '@shared/risk/floodRisk';
+import { formatHeightM, formatSignedDeltaM } from '@shared/risk/units';
+import type { DataAttribution } from '@shared/schemas/common';
+import type { HydrologyStationSnapshot } from '@shared/schemas/hydrology';
+import type { HourlyWeatherPoint } from '@shared/schemas/weather';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  fetchInaHydrologyCorridor,
+  normalizeInaA5SeriesObservations,
+  normalizeInaWfsCorridor,
+  resetInaHydrologyState,
+} from '../../api/_lib/adapters/inaHydrology';
+import { CircuitBreaker } from '../../api/_lib/circuitBreaker';
+import { readServerEnv } from '../../api/_lib/env';
+import {
+  buildInaWfsCorridorFixture,
+  INA_A5_SAN_PEDRO_SERIES_FIXTURE,
+} from '../fixtures/mockPayloads';
+
+const INA_ATTR: DataAttribution = {
+  sourceId: 'ina-siyah',
+  sourceName: SOURCE_CATALOG['ina-siyah'].sourceName,
+  license: SOURCE_CATALOG['ina-siyah'].license,
+  licenseUrl: SOURCE_CATALOG['ina-siyah'].licenseUrl,
+  sourceUrl: SOURCE_CATALOG['ina-siyah'].sourceUrl,
+  fetchedAt: '2026-12-29T15:00:00Z',
+  dataTimestamp: '2026-12-29T03:00:00Z',
+  isFallback: false,
+  isStale: false,
+};
+
+function makeStation(overrides: Partial<HydrologyStationSnapshot>): HydrologyStationSnapshot {
+  const heightM = overrides.heightM ?? 3.17;
+  const alertLevelM = overrides.alertLevelM !== undefined ? overrides.alertLevelM : 3.4;
+  const evacuationLevelM =
+    overrides.evacuationLevelM !== undefined ? overrides.evacuationLevelM : 3.6;
+  return {
+    stationId: 'ina-38',
+    externalPortId: '320',
+    seriesId: 38,
+    name: 'San Pedro',
+    river: 'Riacho San Pedro / Paraná',
+    latitude: -33.6745,
+    longitude: -59.6497,
+    distanceKm: 1.9,
+    role: 'primary',
+    corridorOrder: 7,
+    heightM,
+    previousHeightM: 3.12,
+    delta24hM: 0.05,
+    trend: 'rising',
+    officialStatus: 'normal',
+    alertLevelM,
+    evacuationLevelM,
+    lowWaterLevelM: 0.84,
+    zeroIgnM: 0.714,
+    marginToAlertM: alertLevelM !== null ? Number((alertLevelM - heightM).toFixed(2)) : null,
+    marginToEvacuationM:
+      evacuationLevelM !== null ? Number((evacuationLevelM - heightM).toFixed(2)) : null,
+    observedAt: '2026-12-29T03:00:00Z',
+    isStale: false,
+    telemetryKind: 'pna_scale',
+    source: INA_ATTR,
+    ...overrides,
+  };
+}
+
+function makeHourlyWind(
+  hours: number,
+  windSpeedKmh: number,
+  windGustsKmh: number,
+  windDirectionDeg: number,
+): HourlyWeatherPoint[] {
+  return Array.from({ length: hours }, (_, i) => ({
+    time: `2026-12-30T${String(10 + i).padStart(2, '0')}:00:00-03:00`,
+    temperatureC: 21,
+    relativeHumidityPct: 68,
+    precipitationProbabilityPct: 10,
+    precipitationMm: 0,
+    windSpeedKmh,
+    windGustsKmh,
+    windDirectionDeg,
+    weatherCode: 2,
+  }));
+}
+
+describe('CircuitBreaker SRE (api/_lib/circuitBreaker.ts)', () => {
+  it('abre tras 3 fallos consecutivos, bloquea durante cooldown y recupera tras sonda half_open exitosa', () => {
+    const cb = new CircuitBreaker({ failureThreshold: 3, cooldownMs: 60_000 });
+    const t0 = 1_000_000;
+
+    expect(cb.getState(t0)).toBe('closed');
+    expect(cb.canRequest(t0)).toBe(true);
+    cb.recordFailure(t0);
+    cb.recordFailure(t0 + 100);
+    expect(cb.getState(t0 + 100)).toBe('closed');
+
+    cb.recordFailure(t0 + 200);
+    expect(cb.getState(t0 + 200)).toBe('open');
+    expect(cb.canRequest(t0 + 30_000)).toBe(false);
+
+    // Al vencer el cooldown pasa a half_open y permite solo 1 sonda
+    expect(cb.getState(t0 + 60_300)).toBe('half_open');
+    expect(cb.canRequest(t0 + 60_300)).toBe(true);
+    expect(cb.canRequest(t0 + 60_301)).toBe(false);
+
+    // Si la sonda falla -> reabre otro cooldown completo
+    cb.recordFailure(t0 + 60_400);
+    expect(cb.getState(t0 + 60_500)).toBe('open');
+
+    // Al volver a vencer el cooldown, éxito cierra el circuito
+    expect(cb.canRequest(t0 + 125_000)).toBe(true);
+    cb.recordSuccess();
+    expect(cb.getState(t0 + 125_001)).toBe('closed');
+  });
+});
+
+describe('Adaptador INA SIyAH (api/_lib/adapters/inaHydrology.ts)', () => {
+  beforeEach(() => {
+    resetInaHydrologyState();
+  });
+
+  it('normaliza WFS GeoJSON redondeando cotas float32 y priorizando telemetría sat2 más fresca', () => {
+    const fixture = buildInaWfsCorridorFixture('2026-12-29T03:00:00Z');
+    const cores = normalizeInaWfsCorridor(fixture, '2026-12-29T15:00:00Z');
+
+    const sp = cores.find((c) => c.catalog.unid === 38);
+    expect(sp).toBeDefined();
+    expect(sp?.heightM).toBe(3.17);
+    expect(sp?.delta24hM).toBe(0.05);
+    expect(sp?.alertLevelM).toBe(3.4);
+    expect(sp?.evacuationLevelM).toBe(3.6);
+    expect(sp?.telemetryKind).toBe('pna_scale');
+
+    const rosario = cores.find((c) => c.catalog.unid === 34);
+    expect(rosario?.telemetryKind).toBe('sat2_hourly');
+    expect(rosario?.heightM).toBe(5.03);
+  });
+
+  it('normaliza respaldo puntual /a5/obs/puntual/series/{id}/observaciones para San Pedro', () => {
+    const spCatalog = PARANA_CORRIDOR_STATIONS.find((s) => s.unid === 38)!;
+    const core = normalizeInaA5SeriesObservations(
+      INA_A5_SAN_PEDRO_SERIES_FIXTURE,
+      spCatalog,
+      '2026-12-29T15:00:00Z',
+    );
+    expect(core).not.toBeNull();
+    expect(core?.heightM).toBe(3.17);
+    expect(core?.delta24hM).toBe(0.05);
+    expect(core?.trend).toBe('rising');
+  });
+
+  it('respeta feature flag HYDROLOGY_INA_ENABLED=false sin hacer peticiones de red', async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    const env = readServerEnv({ HYDROLOGY_INA_ENABLED: 'false' });
+    const res = await fetchInaHydrologyCorridor(-33.68, -59.67, env, { fetchImpl: fetchMock });
+
+    expect(res.feed.enabled).toBe(false);
+    expect(res.feed.stations).toHaveLength(0);
+    expect(res.primaryStation).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('abre el circuit breaker tras 3 fallos consecutivos de INA y evita llamadas repetidas', async () => {
+    const env = readServerEnv({ HYDROLOGY_INA_ENABLED: 'true', INA_TIMEOUT_MS: '1000' });
+    const failFetch = vi.fn<typeof fetch>(async () => new Response('Down', { status: 503 }));
+    const now = Date.parse('2026-12-29T15:00:00Z');
+
+    for (let i = 0; i < 3; i += 1) {
+      const r = await fetchInaHydrologyCorridor(-33.68, -59.67, env, {
+        fetchImpl: failFetch,
+        nowMs: now + i * 1000,
+      });
+      expect(r.feed.stations).toHaveLength(0);
+    }
+
+    const callsBeforeOpen = failFetch.mock.calls.length;
+    const fourth = await fetchInaHydrologyCorridor(-33.68, -59.67, env, {
+      fetchImpl: failFetch,
+      nowMs: now + 10_000,
+    });
+    expect(fourth.feed.circuitOpen).toBe(true);
+    expect(failFetch.mock.calls.length).toBe(callsBeforeOpen);
+  });
+});
+
+describe('Modelo Hidrológico v2: Sudestada, Escala Real INA/PNA y Topología (ADR-007)', () => {
+  it('detecta sudestada fuerte (viento S/SSE 150°-174° por 4 h con ráfagas > 60 km/h) en San Pedro y la ignora en interior', () => {
+    const spLoc = { latitude: -33.68, longitude: -59.67 };
+    const spStation = makeStation({ heightM: 3.17, alertLevelM: 3.4, evacuationLevelM: 3.6 });
+    const seWind = makeHourlyWind(5, 31.5, 64.4, 164);
+
+    const strongHighStage = evaluateSudestadaRisk(spLoc, seWind, null, spStation);
+    expect(strongHighStage.active).toBe(true);
+    expect(strongHighStage.severity).toBe('strong');
+    expect(strongHighStage.bonusPoints).toBe(15);
+
+    // Con río bajo (margen > 0,80 m al alerta), el bono se atenúa
+    const lowStageStation = makeStation({ heightM: 1.8, alertLevelM: 3.4, evacuationLevelM: 3.6 });
+    const strongLowStage = evaluateSudestadaRisk(spLoc, seWind, null, lowStageStation);
+    expect(strongLowStage.bonusPoints).toBe(8);
+
+    // Viento del Norte (350°) NO es sudestada
+    const northWind = makeHourlyWind(6, 36, 65, 350);
+    expect(evaluateSudestadaRisk(spLoc, northWind, null, spStation).active).toBe(false);
+
+    // Ciudad del interior bonaerense (Pergamino) NO tiene exposición directa a sudestada del Paraná
+    const pergamino = { latitude: -33.89, longitude: -60.57 };
+    expect(evaluateSudestadaRisk(pergamino, seWind, null, null).active).toBe(false);
+  });
+
+  it('evalúa el caso real San Pedro 29/12/2026: 3,17 m sin sudestada = Moderado; con sudestada 30/12 = Alto en Costanera/Islas y Bajo en Barranca', () => {
+    const spStation = makeStation({ heightM: 3.17, delta24hM: 0.05, officialStatus: 'normal' });
+    const upstreamStations = [
+      makeStation({
+        stationId: 'ina-31',
+        name: 'Diamante',
+        role: 'upstream',
+        corridorOrder: 1,
+        heightM: 5.82,
+        alertLevelM: 5.3,
+        evacuationLevelM: 5.5,
+        officialStatus: 'evacuation',
+      }),
+      makeStation({
+        stationId: 'ina-34',
+        name: 'Rosario',
+        role: 'upstream',
+        corridorOrder: 3,
+        heightM: 5.09,
+        alertLevelM: 5.0,
+        evacuationLevelM: 5.25,
+        officialStatus: 'alert',
+        trend: 'rising',
+      }),
+    ];
+
+    const calmEval = evaluateFloodRisk({
+      location: { latitude: -33.68, longitude: -59.67, isInPba: true },
+      precipitationSummary: {
+        last24hMm: 0,
+        last72hMm: 0,
+        last7dMm: 39,
+        next24hMm: 2,
+        next72hMm: 4,
+        daysWithoutSignificantRain: 3,
+      },
+      fluvialMetrics: {
+        currentDischargeM3s: 42363,
+        peakForecast7dM3s: 42363,
+        peakForecastDate: '2026-12-29',
+        baselineP50M3s: 14500,
+        baselineP75M3s: 19500,
+        baselineP90M3s: 28000,
+        baselineP97M3s: 37500,
+        baselineMaxM3s: 42657,
+        ratioToMedian: 2.92,
+        trend3dPct: -1.8,
+      },
+      primaryStation: spStation,
+      corridorStations: [...upstreamStations, spStation],
+      hourlyWeather: makeHourlyWind(6, 10, 20, 355),
+      attributions: [INA_ATTR],
+    });
+
+    // Altura real (3,17 m < 3,40 m) domina sobre GloFAS -> Moderado (~46/100)
+    expect(calmEval.hydrologySource).toBe('ina_real_gauge');
+    expect(calmEval.level).toBe('moderate');
+    expect(calmEval.score).toBeGreaterThanOrEqual(40);
+    expect(calmEval.score).toBeLessThan(50);
+
+    // Con sudestada fuerte del 30/12 -> Alto (~61/100) en Costanera/Islas y Bajo en Casco urbano (barranca)
+    const sudestadaEval = evaluateFloodRisk({
+      location: { latitude: -33.68, longitude: -59.67, isInPba: true },
+      precipitationSummary: {
+        last24hMm: 0,
+        last72hMm: 0,
+        last7dMm: 39,
+        next24hMm: 9.4,
+        next72hMm: 9.4,
+        daysWithoutSignificantRain: 3,
+      },
+      primaryStation: spStation,
+      corridorStations: [...upstreamStations, spStation],
+      hourlyWeather: makeHourlyWind(5, 31.5, 64.4, 164),
+      attributions: [INA_ATTR],
+    });
+
+    expect(sudestadaEval.level).toBe('high');
+    expect(sudestadaEval.sudestadaMetrics?.active).toBe(true);
+    const bluff = sudestadaEval.topographicZones?.find((z) => z.zone === 'bluff_urban');
+    const coast = sudestadaEval.topographicZones?.find((z) => z.zone === 'riverfront_lowland');
+    const islands = sudestadaEval.topographicZones?.find((z) => z.zone === 'delta_islands');
+    expect(bluff?.level).toBe('low');
+    expect(coast?.level).toBe('high');
+    expect(islands?.score).toBeGreaterThan(coast!.score);
+
+    // El aviso estimado diferencia zona ribereña/islas vs. barranca urbana
+    const alerts = generateEstimatedAlerts({
+      locationId: 'ar-san-pedro-pba',
+      flood: sudestadaEval,
+    });
+    expect(alerts[0]?.title).toContain('ribereña e islas');
+    expect(alerts[0]?.summary).toContain('3,17 m');
+  });
+
+  it('clasifica tramos de escala real (bajo, alerta, evacuación, ascenso >= 0,10 m) y formatea alturas', () => {
+    const low = computeGaugeSubIndex(makeStation({ heightM: 1.5, delta24hM: 0 }));
+    expect(low.applicable).toBe(true);
+    expect(low.subIndex).toBeLessThan(25);
+
+    const alert = computeGaugeSubIndex(
+      makeStation({ heightM: 3.48, delta24hM: 0.14, officialStatus: 'alert' }),
+    );
+    expect(alert.subIndex).toBeGreaterThanOrEqual(50);
+    expect(alert.factors.some((f) => f.id === 'hydrology-local-rising')).toBe(true);
+
+    const evac = computeGaugeSubIndex(
+      makeStation({ heightM: 3.72, delta24hM: 0.08, officialStatus: 'evacuation' }),
+    );
+    expect(evac.subIndex).toBeGreaterThanOrEqual(75);
+
+    // Estación obsoleta (> 24 h) no aplica como escala primaria
+    expect(computeGaugeSubIndex(makeStation({ isStale: true })).applicable).toBe(false);
+
+    expect(formatHeightM(3.17)).toBe('3,17 m');
+    expect(formatHeightM(null)).toBe('—');
+    expect(formatSignedDeltaM(0.05)).toBe('+0,05 m');
+    expect(formatSignedDeltaM(-0.01)).toBe('-0,01 m');
+    expect(formatSignedDeltaM(null)).toBe('—');
+  });
+});

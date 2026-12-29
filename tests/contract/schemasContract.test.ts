@@ -3,6 +3,7 @@ import {
   AlertItemSchema,
   FloodRiskSnapshotSchema,
   GeocodeResponseSchema,
+  HydrologyCorridorFeedSchema,
   TypedApiErrorSchema,
   WeatherSnapshotSchema,
   WildfireSnapshotSchema,
@@ -11,6 +12,11 @@ import { generateEstimatedAlerts } from '@shared/risk/estimatedAlerts';
 import { parseFirmsCsv } from '@shared/risk/firmsCsv';
 import { evaluateFloodRisk } from '@shared/risk/floodRisk';
 import { evaluateWildfireRisk } from '@shared/risk/wildfireRisk';
+import {
+  fetchInaHydrologyCorridor,
+  resetInaHydrologyState,
+} from '../../api/_lib/adapters/inaHydrology';
+import { readServerEnv } from '../../api/_lib/env';
 import { normalizeMetNorwayCompact } from '../../api/_lib/adapters/metNorway';
 import { normalizeOpenMeteoAirQuality } from '../../api/_lib/adapters/openMeteoAirQuality';
 import { normalizeOpenMeteoFlood } from '../../api/_lib/adapters/openMeteoFlood';
@@ -19,6 +25,7 @@ import { normalizeOpenMeteoGeocode } from '../../api/_lib/adapters/openMeteoGeoc
 import {
   buildAirQualityFixture,
   buildFloodFixture,
+  buildInaWfsCorridorFixture,
   buildOpenMeteoForecastFixture,
   MET_NORWAY_COMPACT_SAN_PEDRO,
   NASA_FIRMS_SNPP_CSV,
@@ -132,5 +139,36 @@ describe('Pruebas de contrato Zod sobre todos los adaptadores y esquemas compart
       },
     };
     expect(TypedApiErrorSchema.safeParse(apiError).success).toBe(true);
+  });
+
+  it('valida HydrologyCorridorFeed y FloodRiskSnapshot con escala real INA contra contratos Zod', async () => {
+    resetInaHydrologyState();
+    const env = readServerEnv({ HYDROLOGY_INA_ENABLED: 'true' });
+    const nowIso = '2026-12-29T15:00:00Z';
+    const mockFetch: typeof fetch = async () =>
+      new Response(JSON.stringify(buildInaWfsCorridorFixture('2026-12-29T03:00:00Z')), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+    const ina = await fetchInaHydrologyCorridor(-33.68, -59.67, env, {
+      fetchImpl: mockFetch,
+      nowMs: Date.parse(nowIso),
+    });
+    expect(HydrologyCorridorFeedSchema.safeParse(ina.feed).success).toBe(true);
+    expect(ina.primaryStation?.name).toBe('San Pedro');
+
+    const weather = normalizeOpenMeteoForecast(buildOpenMeteoForecastFixture(), -33.68, -59.67);
+    const snap = evaluateFloodRisk({
+      location: { latitude: -33.68, longitude: -59.67, isInPba: true },
+      precipitationSummary: weather.precipitationSummary,
+      primaryStation: ina.primaryStation,
+      corridorStations: ina.feed.stations,
+      hourlyWeather: weather.hourly,
+      currentWeather: weather.current,
+      attributions: [ina.feed.attribution, weather.attribution],
+    });
+    expect(FloodRiskSnapshotSchema.safeParse(snap).success).toBe(true);
+    expect(snap.hydrologySource).toBe('ina_real_gauge');
   });
 });

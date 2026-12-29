@@ -5,14 +5,17 @@ import { RISK_LEVEL_LABELS_ES } from '@shared/risk/scoring';
 import {
   formatDischargeM3s,
   formatDistanceKm,
+  formatHeightM,
   formatNumberEsAr,
   formatPm25,
+  formatSignedDeltaM,
 } from '@shared/risk/units';
 import type { AirQualitySnapshot } from '@shared/schemas/airQuality';
 import type { FloodRiskSnapshot } from '@shared/schemas/flood';
+import type { HydrologyOfficialStatus, HydrologyTrend } from '@shared/schemas/hydrology';
 import type { LocationItem } from '@shared/schemas/location';
 import type { FireHotspot, WildfireSnapshot } from '@shared/schemas/wildfire';
-import { Compass, Flame, Layers, Minus, Plus, Table2, Waves, Wind } from 'lucide-react';
+import { Compass, Flame, Gauge, Layers, Minus, Plus, Table2, Waves, Wind } from 'lucide-react';
 import type { GeoJSONSource, Map as MapLibreMap, Popup as MapLibrePopup } from 'maplibre-gl';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AttributionFooter } from '@/components/AttributionFooter';
@@ -39,6 +42,21 @@ const CONFIDENCE_LABELS_ES: Record<FireHotspot['confidence'], string> = {
   high: 'Alta',
   nominal: 'Nominal',
   low: 'Baja',
+};
+
+const STATION_STATUS_LABELS_ES: Record<HydrologyOfficialStatus, string> = {
+  low_water: 'Aguas bajas',
+  normal: 'Normal',
+  alert: 'Alerta',
+  evacuation: 'Evacuación',
+  unknown: 'Sin clasificar',
+};
+
+const STATION_TREND_LABELS_ES: Record<HydrologyTrend, string> = {
+  rising: 'Crece',
+  steady: 'Estacionario',
+  falling: 'Baja',
+  unknown: 'Sin tendencia',
 };
 
 const FLOOD_COLORS: Record<string, string> = {
@@ -120,6 +138,69 @@ function buildSafePopupElement(props: Record<string, unknown>, locationName: str
   return root;
 }
 
+function buildSafeStationPopupElement(props: Record<string, unknown>): HTMLElement {
+  const root = document.createElement('div');
+  root.style.fontFamily = 'system-ui, sans-serif';
+  root.style.fontSize = '13px';
+  root.style.lineHeight = '1.45';
+  root.style.color = '#0F172A';
+
+  const title = document.createElement('strong');
+  const name = typeof props.name === 'string' ? props.name : 'Estación';
+  const river = typeof props.river === 'string' ? props.river : 'Río Paraná';
+  title.textContent = `Puerto ${name} (${river})`;
+  root.appendChild(title);
+
+  const height = typeof props.heightM === 'number' ? formatHeightM(props.heightM) : '—';
+  const delta = typeof props.delta24hM === 'number' ? formatSignedDeltaM(props.delta24hM) : '—';
+  const trendKey =
+    props.trend === 'rising' ||
+    props.trend === 'steady' ||
+    props.trend === 'falling' ||
+    props.trend === 'unknown'
+      ? props.trend
+      : 'unknown';
+  const statusKey =
+    props.officialStatus === 'low_water' ||
+    props.officialStatus === 'normal' ||
+    props.officialStatus === 'alert' ||
+    props.officialStatus === 'evacuation'
+      ? props.officialStatus
+      : 'unknown';
+  const alertM = typeof props.alertLevelM === 'number' ? formatHeightM(props.alertLevelM) : '—';
+  const evacM =
+    typeof props.evacuationLevelM === 'number' ? formatHeightM(props.evacuationLevelM) : '—';
+  const observed = typeof props.observedAt === 'string' ? formatDateTimeAr(props.observedAt) : '—';
+  const dist = typeof props.distanceKm === 'number' ? formatDistanceKm(props.distanceKm) : '—';
+
+  const lines = [
+    `Altura actual: ${height} (${STATION_TREND_LABELS_ES[trendKey]} · 24 h: ${delta})`,
+    `Estado oficial: ${STATION_STATUS_LABELS_ES[statusKey]}`,
+    `Cotas: Alerta ${alertM} · Evacuación ${evacM}`,
+    `Lectura: ${observed}`,
+    `Distancia: ${dist} · Fuente: INA SIyAH / PNA`,
+  ];
+
+  for (const text of lines) {
+    const p = document.createElement('div');
+    p.textContent = text;
+    root.appendChild(p);
+  }
+
+  const link = document.createElement('a');
+  link.href = OFFICIAL_URLS.inaPortal;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.textContent = 'Ver parte oficial en INA SIyAH';
+  link.style.display = 'inline-block';
+  link.style.marginTop = '4px';
+  link.style.fontWeight = '600';
+  link.style.color = '#0369A1';
+  root.appendChild(link);
+
+  return root;
+}
+
 export default function MapView({
   location,
   resolvedTheme,
@@ -136,13 +217,46 @@ export default function MapView({
   const mapRef = useRef<MapLibreMap | null>(null);
   const popupRef = useRef<MapLibrePopup | null>(null);
   const tableCaptionId = useId();
+  const stationsTableCaptionId = useId();
 
   const [showHotspots, setShowHotspots] = useState(true);
+  const [showStations, setShowStations] = useState(true);
   const [showHydrology, setShowHydrology] = useState(true);
   const [showSmokeOverlay, setShowSmokeOverlay] = useState(true);
   const [confidenceFilter, setConfidenceFilter] = useState<'all' | 'reliable'>('all');
   const [viewMode, setViewMode] = useState<'map' | 'table'>('map');
   const [mapFailed, setMapFailed] = useState(false);
+
+  const corridorStations = useMemo(() => flood?.corridorStations ?? [], [flood?.corridorStations]);
+
+  const stationsGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: corridorStations.map((st) => ({
+        type: 'Feature' as const,
+        id: st.stationId,
+        geometry: {
+          type: 'Point' as const,
+          coordinates: [st.longitude, st.latitude] as [number, number],
+        },
+        properties: {
+          stationId: st.stationId,
+          name: st.name,
+          river: st.river,
+          role: st.role,
+          heightM: st.heightM,
+          delta24hM: st.delta24hM,
+          trend: st.trend,
+          officialStatus: st.officialStatus,
+          alertLevelM: st.alertLevelM,
+          evacuationLevelM: st.evacuationLevelM,
+          observedAt: st.observedAt,
+          distanceKm: st.distanceKm,
+        },
+      })),
+    }),
+    [corridorStations],
+  );
 
   const filteredHotspots = useMemo(() => {
     const list = wildfire?.hotspots ?? [];
@@ -353,6 +467,60 @@ export default function MapView({
             map.getCanvas().style.cursor = '';
           });
         }
+
+        // Fuente y capa de estaciones hidrométricas oficiales INA SIyAH / PNA
+        if (!map.getSource('ina-stations')) {
+          map.addSource('ina-stations', {
+            type: 'geojson',
+            data: stationsGeoJson,
+          });
+        }
+        if (!map.getLayer('ina-stations-layer')) {
+          map.addLayer({
+            id: 'ina-stations-layer',
+            type: 'circle',
+            source: 'ina-stations',
+            paint: {
+              'circle-radius': ['match', ['get', 'role'], 'primary', 10, 7.5],
+              'circle-color': [
+                'match',
+                ['get', 'officialStatus'],
+                'evacuation',
+                '#DC2626',
+                'alert',
+                '#EA580C',
+                'low_water',
+                '#D97706',
+                '#0284C7',
+              ],
+              'circle-stroke-width': 2.5,
+              'circle-stroke-color': '#FFFFFF',
+            },
+            layout: {
+              visibility: showStations ? 'visible' : 'none',
+            },
+          });
+
+          map.on('click', 'ina-stations-layer', (event) => {
+            const feature = event.features?.[0];
+            if (!feature || feature.geometry.type !== 'Point') return;
+            const coords = feature.geometry.coordinates as [number, number];
+            popupRef.current?.remove();
+            popupRef.current = new PopupCtor({ closeButton: true, maxWidth: '300px' })
+              .setLngLat(coords)
+              .setDOMContent(
+                buildSafeStationPopupElement((feature.properties ?? {}) as Record<string, unknown>),
+              )
+              .addTo(map);
+          });
+
+          map.on('mouseenter', 'ina-stations-layer', () => {
+            map.getCanvas().style.cursor = 'pointer';
+          });
+          map.on('mouseleave', 'ina-stations-layer', () => {
+            map.getCanvas().style.cursor = '';
+          });
+        }
       };
 
       map.on('load', addOrUpdateLayers);
@@ -386,12 +554,18 @@ export default function MapView({
     const hydroSrc = map.getSource('hydrology-context') as GeoJSONSource | undefined;
     hydroSrc?.setData(hydrologyGeoJson);
 
+    const stationsSrc = map.getSource('ina-stations') as GeoJSONSource | undefined;
+    stationsSrc?.setData(stationsGeoJson);
+
     if (map.getLayer('firms-hotspots-layer')) {
       map.setLayoutProperty(
         'firms-hotspots-layer',
         'visibility',
         showHotspots ? 'visible' : 'none',
       );
+    }
+    if (map.getLayer('ina-stations-layer')) {
+      map.setLayoutProperty('ina-stations-layer', 'visibility', showStations ? 'visible' : 'none');
     }
     if (map.getLayer('radius-rings-outline')) {
       map.setLayoutProperty(
@@ -407,7 +581,14 @@ export default function MapView({
         showHydrology ? 'visible' : 'none',
       );
     }
-  }, [hotspotsGeoJson, hydrologyGeoJson, showHotspots, showHydrology]);
+  }, [
+    hotspotsGeoJson,
+    hydrologyGeoJson,
+    stationsGeoJson,
+    showHotspots,
+    showStations,
+    showHydrology,
+  ]);
 
   // Re-centrar suavemente (o jumpTo si prefers-reduced-motion) al cambiar de localidad
   const handleRecenter = () => {
@@ -470,6 +651,17 @@ export default function MapView({
               <Flame size={15} aria-hidden="true" />
               <span>
                 {MESSAGES_ES_AR.map.layerHotspots} ({filteredHotspots.length})
+              </span>
+            </button>
+            <button
+              type="button"
+              className="layer-chip"
+              aria-pressed={showStations}
+              onClick={() => setShowStations((v) => !v)}
+            >
+              <Gauge size={15} aria-hidden="true" />
+              <span>
+                {MESSAGES_ES_AR.map.layerStations} ({corridorStations.length})
               </span>
             </button>
             <button
@@ -546,8 +738,14 @@ export default function MapView({
             )}
             {flood && (
               <span className="tabular-nums">
-                <strong>Hidrología:</strong> {RISK_LEVEL_LABELS_ES[flood.level]} · Caudal{' '}
-                {formatDischargeM3s(flood.fluvialMetrics.currentDischargeM3s)}
+                <strong>Hidrología:</strong> {RISK_LEVEL_LABELS_ES[flood.level]} ·{' '}
+                {flood.primaryStation
+                  ? `Puerto ${flood.primaryStation.name} ${formatHeightM(flood.primaryStation.heightM)}${
+                      flood.primaryStation.alertLevelM !== null
+                        ? ` (alerta ${formatHeightM(flood.primaryStation.alertLevelM)})`
+                        : ''
+                    }`
+                  : `Caudal ${formatDischargeM3s(flood.fluvialMetrics.currentDischargeM3s)}`}
               </span>
             )}
           </div>
@@ -606,6 +804,10 @@ export default function MapView({
                   Baja
                 </span>
                 <span>
+                  <span className="legend-dot" style={{ background: '#0284C7' }} />
+                  Estaciones INA/PNA
+                </span>
+                <span>
                   <span className="legend-dot" style={{ background: '#0369A1' }} />
                   Radios 15 / 50 km
                 </span>
@@ -617,6 +819,70 @@ export default function MapView({
             {(mapFailed || !isOnline) && (
               <div className="banner banner-info" role="status">
                 <span>{MESSAGES_ES_AR.map.fallbackNotice}</span>
+              </div>
+            )}
+
+            {corridorStations.length > 0 && (
+              <div
+                // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Contenedor de tabla desplazable por teclado (WCAG 2.1.1)
+                tabIndex={0}
+                role="region"
+                aria-labelledby={stationsTableCaptionId}
+                className="table-wrapper"
+              >
+                <table className="data-table stations-table tabular-nums">
+                  <caption id={stationsTableCaptionId}>
+                    Estaciones hidrométricas INA SIyAH / PNA ({corridorStations.length} puertos del
+                    Paraná y Delta)
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Puerto</th>
+                      <th scope="col">Altura</th>
+                      <th scope="col">Var. 24 h</th>
+                      <th scope="col">Alerta / Evac.</th>
+                      <th scope="col">Estado</th>
+                      <th scope="col">Lectura (UTC-3)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {corridorStations.map((st) => (
+                      <tr
+                        key={st.stationId}
+                        className={st.role === 'primary' ? 'station-row-primary' : ''}
+                      >
+                        <th scope="row">
+                          {st.name}
+                          {st.role === 'primary' ? ' (Local)' : ''}
+                        </th>
+                        <td>
+                          <strong>{formatHeightM(st.heightM)}</strong>
+                        </td>
+                        <td>
+                          {formatSignedDeltaM(st.delta24hM)} ({STATION_TREND_LABELS_ES[st.trend]})
+                        </td>
+                        <td>
+                          {formatHeightM(st.alertLevelM)} / {formatHeightM(st.evacuationLevelM)}
+                        </td>
+                        <td>
+                          <RiskBadge
+                            level={
+                              st.officialStatus === 'evacuation'
+                                ? 'very_high'
+                                : st.officialStatus === 'alert'
+                                  ? 'high'
+                                  : st.officialStatus === 'low_water'
+                                    ? 'moderate'
+                                    : 'low'
+                            }
+                            labelOverride={STATION_STATUS_LABELS_ES[st.officialStatus]}
+                          />
+                        </td>
+                        <td>{formatDateTimeAr(st.observedAt)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
 

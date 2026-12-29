@@ -1,7 +1,17 @@
-import { formatCalendarDateAr } from '@shared/risk/datetime';
-import { formatDischargeM3s, formatNumberEsAr, formatPrecipitationMm } from '@shared/risk/units';
+import { OFFICIAL_URLS } from '@shared/constants/sources';
+import { formatCalendarDateAr, formatDateTimeAr } from '@shared/risk/datetime';
+import {
+  formatDischargeM3s,
+  formatHeightM,
+  formatNumberEsAr,
+  formatPrecipitationMm,
+  formatSignedDeltaM,
+  formatWindDirectionCardinal,
+} from '@shared/risk/units';
 import type { FloodRiskSnapshot } from '@shared/schemas/flood';
-import { RefreshCw, Waves } from 'lucide-react';
+import type { HydrologyOfficialStatus, HydrologyTrend } from '@shared/schemas/hydrology';
+import { ExternalLink, RefreshCw, Waves, Wind } from 'lucide-react';
+import { useId } from 'react';
 import { AttributionFooter } from '@/components/AttributionFooter';
 import { RiskBadge } from '@/components/RiskBadge';
 import { MESSAGES_ES_AR } from '@/i18n/es-AR';
@@ -15,6 +25,28 @@ interface FloodDetailProps {
   onRetry: () => void;
 }
 
+const OFFICIAL_STATUS_LABELS_ES: Record<HydrologyOfficialStatus, string> = {
+  low_water: 'Aguas bajas',
+  normal: 'Normal',
+  alert: 'Alerta',
+  evacuation: 'Evacuación',
+  unknown: 'Sin clasificar',
+};
+
+const TREND_LABELS_ES: Record<HydrologyTrend, string> = {
+  rising: 'Crece',
+  steady: 'Estacionario',
+  falling: 'Baja',
+  unknown: 'Sin tendencia',
+};
+
+function statusToRiskLevel(status: HydrologyOfficialStatus) {
+  if (status === 'evacuation') return 'very_high' as const;
+  if (status === 'alert') return 'high' as const;
+  if (status === 'low_water') return 'moderate' as const;
+  return 'low' as const;
+}
+
 export function FloodDetail({
   flood,
   error,
@@ -22,6 +54,8 @@ export function FloodDetail({
   cachedSavedAt,
   onRetry,
 }: FloodDetailProps) {
+  const corridorCaptionId = useId();
+
   if (!flood) {
     return (
       <section className="card" role="alert">
@@ -42,11 +76,34 @@ export function FloodDetail({
     );
   }
 
+  const station = flood.primaryStation ?? null;
+  const corridorStations = flood.corridorStations ?? [];
+  const sudestada = flood.sudestadaMetrics ?? null;
+  const topoZones = flood.topographicZones ?? [];
+  const officialLinks = flood.officialLinks ?? {
+    ina: OFFICIAL_URLS.inaPortal,
+    pna: OFFICIAL_URLS.pnaAlturas,
+  };
+
   const maxSeriesVal = Math.max(
     1,
     ...flood.dischargeSeries.map((pt) => pt.dischargeM3s ?? 0),
     flood.fluvialMetrics.baselineP90M3s ?? 0,
   );
+
+  // Escala visual para la barra de cotas del hidrómetro local
+  const gaugeMaxM = station
+    ? Math.max(station.heightM + 0.5, (station.evacuationLevelM ?? station.heightM + 0.5) + 0.6, 1)
+    : 1;
+  const heightPct = station ? Math.min(100, Math.max(2, (station.heightM / gaugeMaxM) * 100)) : 0;
+  const alertPct =
+    station?.alertLevelM !== null && station?.alertLevelM !== undefined
+      ? Math.min(98, Math.max(2, (station.alertLevelM / gaugeMaxM) * 100))
+      : null;
+  const evacPct =
+    station?.evacuationLevelM !== null && station?.evacuationLevelM !== undefined
+      ? Math.min(98, Math.max(2, (station.evacuationLevelM / gaugeMaxM) * 100))
+      : null;
 
   return (
     <section className="card" aria-labelledby="flood-detail-heading">
@@ -67,6 +124,165 @@ export function FloodDetail({
         </div>
       )}
 
+      {/* Bloque primario: Altura real del Río Paraná (INA SIyAH / PNA) */}
+      {station && (
+        <div className="hydrology-station-panel">
+          <div className="card-header">
+            <div>
+              <h3>
+                Puerto {station.name} · {station.river}
+              </h3>
+              <p className="meta-text tabular-nums">
+                Lectura oficial (
+                {station.telemetryKind === 'sat2_hourly' ? 'SAT2 horario' : 'Escala PNA'}
+                ): {formatDateTimeAr(station.observedAt)}
+                {station.isStale ? ' · Dato antiguo (> 24 h)' : ''}
+              </p>
+            </div>
+            <RiskBadge
+              level={statusToRiskLevel(station.officialStatus)}
+              labelOverride={`Estado oficial: ${OFFICIAL_STATUS_LABELS_ES[station.officialStatus]}`}
+            />
+          </div>
+
+          <div className="metrics-grid">
+            <div className="metric-item">
+              <span className="metric-label">{MESSAGES_ES_AR.flood.riverHeight}</span>
+              <span className="metric-value tabular-nums" style={{ fontSize: '1.25rem' }}>
+                {formatHeightM(station.heightM)}
+              </span>
+            </div>
+            <div className="metric-item">
+              <span className="metric-label">Variación 24 h / Tendencia</span>
+              <span className="metric-value tabular-nums">
+                {formatSignedDeltaM(station.delta24hM)} · {TREND_LABELS_ES[station.trend]}
+              </span>
+            </div>
+            <div className="metric-item">
+              <span className="metric-label">Cota de Alerta oficial</span>
+              <span className="metric-value tabular-nums">
+                {formatHeightM(station.alertLevelM)}
+              </span>
+            </div>
+            <div className="metric-item">
+              <span className="metric-label">Cota de Evacuación oficial</span>
+              <span className="metric-value tabular-nums">
+                {formatHeightM(station.evacuationLevelM)}
+              </span>
+            </div>
+          </div>
+
+          {/* Barra accesible de altura vs. cotas oficiales */}
+          <div
+            className="gauge-bar-wrap"
+            role="img"
+            aria-label={`Altura actual ${formatHeightM(station.heightM)} en ${station.name}; cota de alerta ${formatHeightM(station.alertLevelM)}, evacuación ${formatHeightM(station.evacuationLevelM)}`}
+          >
+            <div className="gauge-bar-track">
+              <div
+                className={`gauge-bar-fill gauge-fill-${statusToRiskLevel(station.officialStatus)}`}
+                style={{ width: `${heightPct}%` }}
+              />
+              {alertPct !== null && (
+                <span
+                  className="gauge-marker gauge-marker-alert"
+                  style={{ left: `${alertPct}%` }}
+                  title={`Alerta: ${formatHeightM(station.alertLevelM)}`}
+                />
+              )}
+              {evacPct !== null && (
+                <span
+                  className="gauge-marker gauge-marker-evac"
+                  style={{ left: `${evacPct}%` }}
+                  title={`Evacuación: ${formatHeightM(station.evacuationLevelM)}`}
+                />
+              )}
+            </div>
+            <div className="gauge-bar-legend meta-text tabular-nums">
+              <span>0,00 m</span>
+              {station.alertLevelM !== null && (
+                <span>Alerta: {formatHeightM(station.alertLevelM)}</span>
+              )}
+              {station.evacuationLevelM !== null && (
+                <span>Evac.: {formatHeightM(station.evacuationLevelM)}</span>
+              )}
+              {station.zeroIgnM !== null && (
+                <span>Cero IGN: {formatNumberEsAr(station.zeroIgnM, 3)} m</span>
+              )}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <a
+              href={officialLinks.ina}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-secondary"
+              style={{ minHeight: '36px', padding: '0.25rem 0.75rem' }}
+            >
+              <span>Consultar INA SIyAH</span>
+              <ExternalLink size={14} aria-hidden="true" />
+            </a>
+            <a
+              href={officialLinks.pna}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-secondary"
+              style={{ minHeight: '36px', padding: '0.25rem 0.75rem' }}
+            >
+              <span>Consultar Prefectura Naval (PNA)</span>
+              <ExternalLink size={14} aria-hidden="true" />
+            </a>
+          </div>
+        </div>
+      )}
+
+      {/* Aviso de sudestada (viento SE–S represando el Paraná/Delta) */}
+      {sudestada?.active && (
+        <div
+          className={`banner ${sudestada.severity === 'strong' ? 'banner-warning' : 'banner-info'}`}
+          role="status"
+        >
+          <div className="banner-content">
+            <Wind size={18} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
+            <div className="tabular-nums">
+              <strong>
+                Factor Sudestada ({sudestada.severity === 'strong' ? 'Fuerte' : 'Moderada'}):
+              </strong>{' '}
+              viento del sector {formatWindDirectionCardinal(sudestada.dominantDirectionDeg)} hasta{' '}
+              {formatNumberEsAr(sudestada.sustainedSeWindKmh, 0)} km/h
+              {sudestada.maxSeGustKmh
+                ? ` (ráfagas ${formatNumberEsAr(sudestada.maxSeGustKmh, 0)} km/h)`
+                : ''}{' '}
+              durante {sudestada.durationHoursNext24h} h en las próximas 24 h (+
+              {sudestada.bonusPoints} pts en zona ribereña/islas).
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Zonificación topológica: Barranca vs. Costanera/Puerto vs. Islas del Delta */}
+      {topoZones.length > 0 && (
+        <div>
+          <h3 style={{ marginBottom: '0.5rem' }}>Impacto diferenciado por zona topográfica</h3>
+          <div className="topo-grid">
+            {topoZones.map((zone) => (
+              <div key={zone.zone} className="topo-card">
+                <div className="card-header">
+                  <strong>{zone.labelEs}</strong>
+                  <RiskBadge level={zone.level} />
+                </div>
+                <span className="meta-text">{zone.elevationHintEs}</span>
+                <p className="meta-text" style={{ color: 'var(--text-primary)' }}>
+                  {zone.summaryEs}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Métricas consolidadas Pluvial + Fluvial / GloFAS */}
       <div className="metrics-grid">
         <div className="metric-item">
           <span className="metric-label">{MESSAGES_ES_AR.flood.pluvialIndex}</span>
@@ -75,7 +291,11 @@ export function FloodDetail({
           </span>
         </div>
         <div className="metric-item">
-          <span className="metric-label">{MESSAGES_ES_AR.flood.fluvialIndex}</span>
+          <span className="metric-label">
+            {flood.hydrologySource === 'ina_real_gauge'
+              ? MESSAGES_ES_AR.flood.gaugeIndex
+              : MESSAGES_ES_AR.flood.fluvialIndex}
+          </span>
           <span className="metric-value tabular-nums">
             {flood.fluvialSubIndex !== null
               ? `${flood.fluvialSubIndex} / 100`
@@ -125,16 +345,72 @@ export function FloodDetail({
         </div>
       </div>
 
-      {/* Gráfico simple accesible de caudal GloFAS (7 d pasados + 14 d previstos) */}
-      {flood.fluvialApplicable && flood.dischargeSeries.length > 0 && (
+      {/* Tabla del corredor hidrométrico (aguas arriba -> estación local -> aguas abajo) */}
+      {corridorStations.length > 0 && (
+        <div
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Contenedor de tabla desplazable por teclado (WCAG 2.1.1)
+          tabIndex={0}
+          role="region"
+          aria-labelledby={corridorCaptionId}
+          className="table-wrapper"
+        >
+          <table className="data-table stations-table tabular-nums">
+            <caption id={corridorCaptionId}>
+              Corredor Río Paraná y Delta (INA SIyAH / PNA — aguas arriba hacia aguas abajo)
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Puerto</th>
+                <th scope="col">Altura</th>
+                <th scope="col">Var. 24 h</th>
+                <th scope="col">Alerta / Evac.</th>
+                <th scope="col">Estado</th>
+                <th scope="col">Lectura (UTC-3)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {corridorStations.map((st) => (
+                <tr
+                  key={st.stationId}
+                  className={st.role === 'primary' ? 'station-row-primary' : ''}
+                >
+                  <th scope="row">
+                    {st.name}
+                    {st.role === 'primary' ? ' (Local)' : ''}
+                  </th>
+                  <td>
+                    <strong>{formatHeightM(st.heightM)}</strong>
+                  </td>
+                  <td>
+                    {formatSignedDeltaM(st.delta24hM)} ({TREND_LABELS_ES[st.trend]})
+                  </td>
+                  <td>
+                    {formatHeightM(st.alertLevelM)} / {formatHeightM(st.evacuationLevelM)}
+                  </td>
+                  <td>
+                    <RiskBadge
+                      level={statusToRiskLevel(st.officialStatus)}
+                      labelOverride={OFFICIAL_STATUS_LABELS_ES[st.officialStatus]}
+                    />
+                  </td>
+                  <td>{formatDateTimeAr(st.observedAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Gráfico simple accesible de caudal GloFAS (tendencia de cuenca 7 d pasados + 14 d previstos) */}
+      {flood.dischargeSeries.length > 0 && flood.fluvialMetrics.baselineP50M3s !== null && (
         <figure className="chart-box">
           <svg
             role="img"
-            aria-label="Evolución del caudal fluvial GloFAS de los últimos 7 días y próximos 14 días"
+            aria-label="Evolución del caudal fluvial modelado GloFAS de los últimos 7 días y próximos 14 días"
             viewBox={`0 0 ${Math.max(320, flood.dischargeSeries.length * 24)} 120`}
             style={{ width: '100%', height: '120px', display: 'block' }}
           >
-            <title>Caudal fluvial diario GloFAS (m³/s)</title>
+            <title>Tendencia de caudal fluvial modelado GloFAS (m³/s)</title>
             {flood.fluvialMetrics.baselineP90M3s !== null && (
               <line
                 x1="0"
@@ -170,8 +446,9 @@ export function FloodDetail({
             })}
           </svg>
           <figcaption className="meta-text" style={{ marginTop: '4px' }}>
-            Barras grises: últimos 7 días · Barras azules: pronóstico 14 días · Línea punteada:
-            percentil 90 anual ({formatDischargeM3s(flood.fluvialMetrics.baselineP90M3s)}).
+            Tendencia de cuenca (GloFAS 5 km): últimos 7 días (gris) y pronóstico 14 días (azul) ·
+            Línea punteada: p90 de 5 años ({formatDischargeM3s(flood.fluvialMetrics.baselineP90M3s)}
+            ).
           </figcaption>
         </figure>
       )}
