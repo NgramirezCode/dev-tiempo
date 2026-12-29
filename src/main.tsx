@@ -5,9 +5,9 @@ import { App } from './App';
 import './styles/tokens.css';
 import './styles/global.css';
 
-// Registrar Service Worker PWA en producción con actualización automática segura
+// Registrar Service Worker PWA tras el evento load para no competir con la hidratación inicial (Workbox best practice)
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  registerSW({ immediate: true });
+  registerSW();
 }
 
 const rootEl = document.getElementById('root');

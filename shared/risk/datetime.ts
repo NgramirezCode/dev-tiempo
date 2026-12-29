@@ -1,19 +1,33 @@
 import { DEFAULT_LOCALE, DEFAULT_TIMEZONE, DEFAULT_TIMEZONE_LABEL } from '../constants/geography';
 
+const DATE_PARTS_FORMATTER_CACHE = new Map<string, Intl.DateTimeFormat>();
+const WEEKDAY_UTC_FORMATTER = new Intl.DateTimeFormat(DEFAULT_LOCALE, {
+  weekday: 'short',
+  timeZone: 'UTC',
+});
+
+function getDatePartsFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = DATE_PARTS_FORMATTER_CACHE.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+    DATE_PARTS_FORMATTER_CACHE.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 function getDatePartsInZone(
   date: Date,
   timeZone: string,
 ): Record<Intl.DateTimeFormatPartTypes, string> {
-  const formatter = new Intl.DateTimeFormat('en-GB', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  });
-  const parts = formatter.formatToParts(date);
+  const parts = getDatePartsFormatter(timeZone).formatToParts(date);
   const result = {} as Record<Intl.DateTimeFormatPartTypes, string>;
   for (const part of parts) {
     result[part.type] = part.value;
@@ -73,12 +87,7 @@ export function formatCalendarDateAr(
   const dayMonth = `${dayStr}/${monthStr}`;
   if (!includeWeekday) return dayMonth;
 
-  const weekday = new Intl.DateTimeFormat(DEFAULT_LOCALE, {
-    weekday: 'short',
-    timeZone: 'UTC',
-  })
-    .format(safeUtcNoon)
-    .replace(/\.$/, '');
+  const weekday = WEEKDAY_UTC_FORMATTER.format(safeUtcNoon).replace(/\.$/, '');
 
   const capitalized = weekday.charAt(0).toUpperCase() + weekday.slice(1);
   return `${capitalized} ${dayMonth}`;

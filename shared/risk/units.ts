@@ -17,6 +17,21 @@ export function msToKmh(ms: number): number {
   return ms * 3.6;
 }
 
+const NUMBER_FORMATTER_CACHE = new Map<string, Intl.NumberFormat>();
+
+function getNumberFormatterEsAr(decimals: number, minDecimals: number): Intl.NumberFormat {
+  const key = `${minDecimals}:${decimals}`;
+  let formatter = NUMBER_FORMATTER_CACHE.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(DEFAULT_LOCALE, {
+      minimumFractionDigits: minDecimals,
+      maximumFractionDigits: decimals,
+    });
+    NUMBER_FORMATTER_CACHE.set(key, formatter);
+  }
+  return formatter;
+}
+
 export function formatNumberEsAr(
   value: number | null | undefined,
   decimals = 1,
@@ -25,10 +40,7 @@ export function formatNumberEsAr(
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return '—';
   }
-  return new Intl.NumberFormat(DEFAULT_LOCALE, {
-    minimumFractionDigits: minDecimals,
-    maximumFractionDigits: decimals,
-  }).format(value);
+  return getNumberFormatterEsAr(decimals, minDecimals).format(value);
 }
 
 export function formatTemperature(

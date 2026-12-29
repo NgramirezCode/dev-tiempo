@@ -13,8 +13,7 @@ import type { FloodRiskSnapshot } from '@shared/schemas/flood';
 import type { LocationItem } from '@shared/schemas/location';
 import type { FireHotspot, WildfireSnapshot } from '@shared/schemas/wildfire';
 import { Compass, Flame, Layers, Minus, Plus, Table2, Waves, Wind } from 'lucide-react';
-import maplibregl from 'maplibre-gl';
-import 'maplibre-gl/dist/maplibre-gl.css';
+import type { GeoJSONSource, Map as MapLibreMap, Popup as MapLibrePopup } from 'maplibre-gl';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AttributionFooter } from '@/components/AttributionFooter';
 import { RiskBadge } from '@/components/RiskBadge';
@@ -134,8 +133,8 @@ export default function MapView({
   cachedSavedAt,
 }: MapViewProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
-  const popupRef = useRef<maplibregl.Popup | null>(null);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const popupRef = useRef<MapLibrePopup | null>(null);
   const tableCaptionId = useId();
 
   const [showHotspots, setShowHotspots] = useState(true);
@@ -203,149 +202,174 @@ export default function MapView({
   const effectiveTableMode = viewMode === 'table' || mapFailed || !isOnline;
   const styleUrl = resolvedTheme === 'dark' ? MAP_STYLE_DARK : MAP_STYLE_LIGHT;
 
-  // Inicialización y sincronización de MapLibre GL JS + OpenFreeMap
+  // Inicialización y sincronización diferida de MapLibre GL JS + OpenFreeMap (no se descarga en modo tabla/offline)
   useEffect(() => {
     if (effectiveTableMode || !mapContainerRef.current) return;
 
-    let map: maplibregl.Map;
-    try {
-      map = new maplibregl.Map({
-        container: mapContainerRef.current,
-        style: styleUrl,
-        center: [location.longitude, location.latitude],
-        zoom: 9.2,
-        attributionControl: { compact: false },
+    let cancelled = false;
+    let mapInstance: MapLibreMap | null = null;
+
+    const initMap = async () => {
+      let MapCtor: typeof MapLibreMap;
+      let PopupCtor: typeof MapLibrePopup;
+      try {
+        const [mod] = await Promise.all([
+          import('maplibre-gl'),
+          import('maplibre-gl/dist/maplibre-gl.css'),
+        ]);
+        MapCtor = mod.Map;
+        PopupCtor = mod.Popup;
+      } catch {
+        if (!cancelled) setMapFailed(true);
+        return;
+      }
+
+      if (cancelled || !mapContainerRef.current) return;
+
+      let map: MapLibreMap;
+      try {
+        map = new MapCtor({
+          container: mapContainerRef.current,
+          style: styleUrl,
+          center: [location.longitude, location.latitude],
+          zoom: 9.2,
+          attributionControl: { compact: false },
+        });
+      } catch {
+        setMapFailed(true);
+        return;
+      }
+
+      mapInstance = map;
+      mapRef.current = map;
+
+      const addOrUpdateLayers = () => {
+        if (!map.isStyleLoaded()) return;
+
+        // Fuente y capas de hidrología + anillos 15 km / 50 km
+        if (!map.getSource('hydrology-context')) {
+          map.addSource('hydrology-context', {
+            type: 'geojson',
+            data: hydrologyGeoJson,
+          });
+        }
+        if (!map.getLayer('radius-rings-outline')) {
+          map.addLayer({
+            id: 'radius-rings-outline',
+            type: 'line',
+            source: 'hydrology-context',
+            filter: ['==', ['geometry-type'], 'Polygon'],
+            paint: {
+              'line-color': resolvedTheme === 'dark' ? '#38BDF8' : '#0369A1',
+              'line-width': 1.5,
+              'line-dasharray': [4, 3],
+              'line-opacity': 0.75,
+            },
+            layout: {
+              visibility: showHydrology ? 'visible' : 'none',
+            },
+          });
+        }
+        if (!map.getLayer('active-location-point')) {
+          map.addLayer({
+            id: 'active-location-point',
+            type: 'circle',
+            source: 'hydrology-context',
+            filter: ['==', ['geometry-type'], 'Point'],
+            paint: {
+              'circle-radius': 9,
+              'circle-color': FLOOD_COLORS[flood?.level ?? 'low'] ?? '#0369A1',
+              'circle-stroke-width': 3,
+              'circle-stroke-color': '#FFFFFF',
+            },
+            layout: {
+              visibility: showHydrology ? 'visible' : 'none',
+            },
+          });
+        }
+
+        // Fuente y capa de focos de calor NASA FIRMS
+        if (!map.getSource('firms-hotspots')) {
+          map.addSource('firms-hotspots', {
+            type: 'geojson',
+            data: hotspotsGeoJson,
+          });
+        }
+        if (!map.getLayer('firms-hotspots-layer')) {
+          map.addLayer({
+            id: 'firms-hotspots-layer',
+            type: 'circle',
+            source: 'firms-hotspots',
+            paint: {
+              'circle-radius': [
+                'interpolate',
+                ['linear'],
+                ['coalesce', ['get', 'frpMw'], 10],
+                0,
+                6,
+                25,
+                9,
+                60,
+                13,
+              ],
+              'circle-color': [
+                'match',
+                ['get', 'confidence'],
+                'high',
+                '#DC2626',
+                'nominal',
+                '#EA580C',
+                '#D97706',
+              ],
+              'circle-stroke-width': 1.5,
+              'circle-stroke-color': '#FFFFFF',
+              'circle-opacity': 0.9,
+            },
+            layout: {
+              visibility: showHotspots ? 'visible' : 'none',
+            },
+          });
+
+          map.on('click', 'firms-hotspots-layer', (event) => {
+            const feature = event.features?.[0];
+            if (!feature || feature.geometry.type !== 'Point') return;
+            const coords = feature.geometry.coordinates as [number, number];
+            popupRef.current?.remove();
+            popupRef.current = new PopupCtor({ closeButton: true, maxWidth: '280px' })
+              .setLngLat(coords)
+              .setDOMContent(
+                buildSafePopupElement(
+                  (feature.properties ?? {}) as Record<string, unknown>,
+                  location.name,
+                ),
+              )
+              .addTo(map);
+          });
+
+          map.on('mouseenter', 'firms-hotspots-layer', () => {
+            map.getCanvas().style.cursor = 'pointer';
+          });
+          map.on('mouseleave', 'firms-hotspots-layer', () => {
+            map.getCanvas().style.cursor = '';
+          });
+        }
+      };
+
+      map.on('load', addOrUpdateLayers);
+      map.on('error', () => {
+        // Si falla la carga inicial del estilo OpenFreeMap, ofrecer fallback automático en tabla
+        if (!map.isStyleLoaded()) {
+          setMapFailed(true);
+        }
       });
-    } catch {
-      setMapFailed(true);
-      return;
-    }
-
-    mapRef.current = map;
-
-    const addOrUpdateLayers = () => {
-      if (!map.isStyleLoaded()) return;
-
-      // Fuente y capas de hidrología + anillos 15 km / 50 km
-      if (!map.getSource('hydrology-context')) {
-        map.addSource('hydrology-context', {
-          type: 'geojson',
-          data: hydrologyGeoJson,
-        });
-      }
-      if (!map.getLayer('radius-rings-outline')) {
-        map.addLayer({
-          id: 'radius-rings-outline',
-          type: 'line',
-          source: 'hydrology-context',
-          filter: ['==', ['geometry-type'], 'Polygon'],
-          paint: {
-            'line-color': resolvedTheme === 'dark' ? '#38BDF8' : '#0369A1',
-            'line-width': 1.5,
-            'line-dasharray': [4, 3],
-            'line-opacity': 0.75,
-          },
-          layout: {
-            visibility: showHydrology ? 'visible' : 'none',
-          },
-        });
-      }
-      if (!map.getLayer('active-location-point')) {
-        map.addLayer({
-          id: 'active-location-point',
-          type: 'circle',
-          source: 'hydrology-context',
-          filter: ['==', ['geometry-type'], 'Point'],
-          paint: {
-            'circle-radius': 9,
-            'circle-color': FLOOD_COLORS[flood?.level ?? 'low'] ?? '#0369A1',
-            'circle-stroke-width': 3,
-            'circle-stroke-color': '#FFFFFF',
-          },
-          layout: {
-            visibility: showHydrology ? 'visible' : 'none',
-          },
-        });
-      }
-
-      // Fuente y capa de focos de calor NASA FIRMS
-      if (!map.getSource('firms-hotspots')) {
-        map.addSource('firms-hotspots', {
-          type: 'geojson',
-          data: hotspotsGeoJson,
-        });
-      }
-      if (!map.getLayer('firms-hotspots-layer')) {
-        map.addLayer({
-          id: 'firms-hotspots-layer',
-          type: 'circle',
-          source: 'firms-hotspots',
-          paint: {
-            'circle-radius': [
-              'interpolate',
-              ['linear'],
-              ['coalesce', ['get', 'frpMw'], 10],
-              0,
-              6,
-              25,
-              9,
-              60,
-              13,
-            ],
-            'circle-color': [
-              'match',
-              ['get', 'confidence'],
-              'high',
-              '#DC2626',
-              'nominal',
-              '#EA580C',
-              '#D97706',
-            ],
-            'circle-stroke-width': 1.5,
-            'circle-stroke-color': '#FFFFFF',
-            'circle-opacity': 0.9,
-          },
-          layout: {
-            visibility: showHotspots ? 'visible' : 'none',
-          },
-        });
-
-        map.on('click', 'firms-hotspots-layer', (event) => {
-          const feature = event.features?.[0];
-          if (!feature || feature.geometry.type !== 'Point') return;
-          const coords = feature.geometry.coordinates as [number, number];
-          popupRef.current?.remove();
-          popupRef.current = new maplibregl.Popup({ closeButton: true, maxWidth: '280px' })
-            .setLngLat(coords)
-            .setDOMContent(
-              buildSafePopupElement(
-                (feature.properties ?? {}) as Record<string, unknown>,
-                location.name,
-              ),
-            )
-            .addTo(map);
-        });
-
-        map.on('mouseenter', 'firms-hotspots-layer', () => {
-          map.getCanvas().style.cursor = 'pointer';
-        });
-        map.on('mouseleave', 'firms-hotspots-layer', () => {
-          map.getCanvas().style.cursor = '';
-        });
-      }
     };
 
-    map.on('load', addOrUpdateLayers);
-    map.on('error', () => {
-      // Si falla la carga inicial del estilo OpenFreeMap, ofrecer fallback automático en tabla
-      if (!map.isStyleLoaded()) {
-        setMapFailed(true);
-      }
-    });
+    void initMap();
 
     return () => {
+      cancelled = true;
       popupRef.current?.remove();
-      map.remove();
+      mapInstance?.remove();
       mapRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -356,10 +380,10 @@ export default function MapView({
     const map = mapRef.current;
     if (!map || !map.isStyleLoaded()) return;
 
-    const hotspotsSrc = map.getSource('firms-hotspots') as maplibregl.GeoJSONSource | undefined;
+    const hotspotsSrc = map.getSource('firms-hotspots') as GeoJSONSource | undefined;
     hotspotsSrc?.setData(hotspotsGeoJson);
 
-    const hydroSrc = map.getSource('hydrology-context') as maplibregl.GeoJSONSource | undefined;
+    const hydroSrc = map.getSource('hydrology-context') as GeoJSONSource | undefined;
     hydroSrc?.setData(hydrologyGeoJson);
 
     if (map.getLayer('firms-hotspots-layer')) {

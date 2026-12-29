@@ -255,6 +255,8 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+          // Excluir chunks diferidos de MapLibre del precaché inicial (en modo offline se muestra la tabla accesible)
+          globIgnores: ['**/maplibre-*.js', '**/maplibre-*.css'],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],
           cleanupOutdatedCaches: true,
