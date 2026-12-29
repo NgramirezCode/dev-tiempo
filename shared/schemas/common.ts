@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+// Desactivar JIT de Zod v4 para cumplir CSP estricta `script-src 'self'` sin sondeos `new Function`/`eval`
+z.config({ jitless: true });
+
 export const RiskLevelSchema = z.enum(['low', 'moderate', 'high', 'very_high']);
 export type RiskLevel = z.infer<typeof RiskLevelSchema>;
 
