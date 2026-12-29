@@ -10,6 +10,7 @@ import type { AirQualitySnapshot } from '@shared/schemas/airQuality';
 import type { TempUnit, WindUnit } from '@shared/schemas/preferences';
 import type { WeatherSnapshot } from '@shared/schemas/weather';
 import { ChevronRight, RefreshCw, Wind } from 'lucide-react';
+import { useState } from 'react';
 import { AttributionFooter } from '@/components/AttributionFooter';
 import { RiskBadge } from '@/components/RiskBadge';
 import { WeatherIcon } from '@/components/WeatherIcon';
@@ -43,6 +44,8 @@ export function WeatherOverview({
   onRetryWeather,
   onOpenSmokeDetail,
 }: WeatherOverviewProps) {
+  const [showFull48h, setShowFull48h] = useState(false);
+
   if (loading && !weather) {
     return (
       <>
@@ -182,21 +185,34 @@ export function WeatherOverview({
         </span>
       </button>
 
-      {/* Pronóstico horario 48 h desplazable accesible */}
+      {/* Pronóstico horario (24 h inicial + expansión a 48 h para reducir DOM/TBT móvil) */}
       {weather.hourly.length > 0 && (
         <section className="card" aria-labelledby="hourly-forecast-heading">
           <div className="card-header">
             <h2 id="hourly-forecast-heading">{MESSAGES_ES_AR.weather.hourlyTitle}</h2>
-            <span className="meta-text">Deslizá horizontalmente</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span className="meta-text">Deslizá horizontalmente</span>
+              {weather.hourly.length > 24 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ minHeight: '34px', padding: '0.2rem 0.65rem', fontSize: '0.8125rem' }}
+                  aria-expanded={showFull48h}
+                  onClick={() => setShowFull48h((v) => !v)}
+                >
+                  {showFull48h ? 'Ver 24 h' : 'Ver 48 h'}
+                </button>
+              )}
+            </div>
           </div>
           <div
             className="hourly-strip"
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Franja horaria desplazable por teclado (WCAG 2.1.1)
             tabIndex={0}
             role="region"
-            aria-label="Pronóstico horario para las próximas 48 horas"
+            aria-label={`Pronóstico horario para las próximas ${showFull48h ? 48 : 24} horas`}
           >
-            {weather.hourly.slice(0, 48).map((point) => (
+            {weather.hourly.slice(0, showFull48h ? 48 : 24).map((point) => (
               <div key={point.time} className="hourly-item tabular-nums">
                 <strong>{formatTimeAr(point.time)}</strong>
                 <WeatherIcon weatherCode={point.weatherCode} size={20} />
@@ -215,7 +231,7 @@ export function WeatherOverview({
 
       {/* Pronóstico diario 7 días */}
       {weather.daily.length > 0 && (
-        <section className="card" aria-labelledby="daily-forecast-heading">
+        <section className="card below-fold-section" aria-labelledby="daily-forecast-heading">
           <h2 id="daily-forecast-heading">{MESSAGES_ES_AR.weather.dailyTitle}</h2>
           <ul className="daily-list">
             {weather.daily.map((day, idx) => (

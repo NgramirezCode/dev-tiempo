@@ -21,12 +21,8 @@ import { StatusBanners } from '@/components/StatusBanners';
 import { interpolateMessage, MESSAGES_ES_AR } from '@/i18n/es-AR';
 import { AlertsPanel } from '@/modules/alerts/AlertsPanel';
 import { FloodCard } from '@/modules/flood/FloodCard';
-import { FloodDetail } from '@/modules/flood/FloodDetail';
-import { LocationModal } from '@/modules/geolocation/LocationModal';
-import { SettingsView } from '@/modules/settings/SettingsView';
 import { WeatherOverview } from '@/modules/weather/WeatherOverview';
 import { WildfireCard } from '@/modules/wildfire/WildfireCard';
-import { WildfireDetail } from '@/modules/wildfire/WildfireDetail';
 import {
   clearAllLocalData,
   DEFAULT_LOCATION,
@@ -38,8 +34,11 @@ import {
 import { useOnlineStatus } from '@/services/useOnlineStatus';
 import { useWeatherData } from '@/services/useWeatherData';
 
-// Lazy loading estricto de MapLibre GL JS (RNF-01: bundle inicial liviano < 3 s en 4G)
+// Lazy loading estricto de vistas secundarias y MapLibre GL JS (RNF-01 + TBT móvil)
 const LazyMapView = lazy(() => import('@/modules/map/MapView'));
+const LazyRisksView = lazy(() => import('@/modules/risks/RisksView'));
+const LazySettingsView = lazy(() => import('@/modules/settings/SettingsView'));
+const LazyLocationModal = lazy(() => import('@/modules/geolocation/LocationModal'));
 
 type ActiveTab = 'home' | 'risks' | 'map' | 'settings';
 
@@ -50,18 +49,26 @@ const TAB_TITLES: Record<ActiveTab, string> = {
   settings: 'Ajustes y Fuentes',
 };
 
+function loadInitialBootstrap() {
+  const preferences = loadPreferences();
+  const favorites = loadFavorites();
+  const activeLocation =
+    favorites.find((f) => f.id === preferences.activeLocationId) ?? DEFAULT_LOCATION;
+  return { preferences, favorites, activeLocation };
+}
+
 export function App() {
   const isOnline = useOnlineStatus();
-  const [preferences, setPreferences] = useState<UserPreferences>(() => loadPreferences());
-  const [favorites, setFavorites] = useState<LocationItem[]>(() => loadFavorites());
-  const [activeLocation, setActiveLocation] = useState<LocationItem>(() => {
-    const prefs = loadPreferences();
-    const favs = loadFavorites();
-    return favs.find((f) => f.id === prefs.activeLocationId) ?? DEFAULT_LOCATION;
-  });
+  const initialBootstrap = useMemo(() => loadInitialBootstrap(), []);
+  const [preferences, setPreferences] = useState<UserPreferences>(initialBootstrap.preferences);
+  const [favorites, setFavorites] = useState<LocationItem[]>(initialBootstrap.favorites);
+  const [activeLocation, setActiveLocation] = useState<LocationItem>(
+    initialBootstrap.activeLocation,
+  );
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('home');
   const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [locationModalMounted, setLocationModalMounted] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [liveStatusMessage, setLiveStatusMessage] = useState<string>('');
@@ -231,7 +238,10 @@ export function App() {
             <button
               type="button"
               className="location-trigger"
-              onClick={() => setLocationModalOpen(true)}
+              onClick={() => {
+                setLocationModalMounted(true);
+                setLocationModalOpen(true);
+              }}
               aria-label={`${activeLocation.name}, ${activeLocation.admin1} — ${MESSAGES_ES_AR.header.changeLocation}`}
             >
               <MapPin size={17} aria-hidden="true" />
@@ -241,6 +251,58 @@ export function App() {
               <ChevronDown size={16} aria-hidden="true" />
             </button>
           </div>
+
+          <nav className="main-nav" aria-label={MESSAGES_ES_AR.nav.label}>
+            <ul className="main-nav-list">
+              <li>
+                <button
+                  type="button"
+                  className="nav-tab"
+                  aria-current={activeTab === 'home' ? 'page' : undefined}
+                  onClick={() => setActiveTab('home')}
+                >
+                  <CloudSun size={18} aria-hidden="true" />
+                  <span>{MESSAGES_ES_AR.nav.home}</span>
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  className="nav-tab"
+                  aria-current={activeTab === 'risks' ? 'page' : undefined}
+                  onClick={() => setActiveTab('risks')}
+                >
+                  <AlertTriangle size={18} aria-hidden="true" />
+                  <span>
+                    {MESSAGES_ES_AR.nav.risks}
+                    {weatherState.alerts.length > 0 ? ` (${weatherState.alerts.length})` : ''}
+                  </span>
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  className="nav-tab"
+                  aria-current={activeTab === 'map' ? 'page' : undefined}
+                  onClick={() => setActiveTab('map')}
+                >
+                  <MapIcon size={18} aria-hidden="true" />
+                  <span>{MESSAGES_ES_AR.nav.map}</span>
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  className="nav-tab"
+                  aria-current={activeTab === 'settings' ? 'page' : undefined}
+                  onClick={() => setActiveTab('settings')}
+                >
+                  <Settings size={18} aria-hidden="true" />
+                  <span>{MESSAGES_ES_AR.nav.settings}</span>
+                </button>
+              </li>
+            </ul>
+          </nav>
 
           <div className="header-actions">
             <button
@@ -277,58 +339,6 @@ export function App() {
         </div>
       </header>
 
-      <nav className="main-nav" aria-label={MESSAGES_ES_AR.nav.label}>
-        <ul className="main-nav-list">
-          <li>
-            <button
-              type="button"
-              className="nav-tab"
-              aria-current={activeTab === 'home' ? 'page' : undefined}
-              onClick={() => setActiveTab('home')}
-            >
-              <CloudSun size={18} aria-hidden="true" />
-              <span>{MESSAGES_ES_AR.nav.home}</span>
-            </button>
-          </li>
-          <li>
-            <button
-              type="button"
-              className="nav-tab"
-              aria-current={activeTab === 'risks' ? 'page' : undefined}
-              onClick={() => setActiveTab('risks')}
-            >
-              <AlertTriangle size={18} aria-hidden="true" />
-              <span>
-                {MESSAGES_ES_AR.nav.risks}
-                {weatherState.alerts.length > 0 ? ` (${weatherState.alerts.length})` : ''}
-              </span>
-            </button>
-          </li>
-          <li>
-            <button
-              type="button"
-              className="nav-tab"
-              aria-current={activeTab === 'map' ? 'page' : undefined}
-              onClick={() => setActiveTab('map')}
-            >
-              <MapIcon size={18} aria-hidden="true" />
-              <span>{MESSAGES_ES_AR.nav.map}</span>
-            </button>
-          </li>
-          <li>
-            <button
-              type="button"
-              className="nav-tab"
-              aria-current={activeTab === 'settings' ? 'page' : undefined}
-              onClick={() => setActiveTab('settings')}
-            >
-              <Settings size={18} aria-hidden="true" />
-              <span>{MESSAGES_ES_AR.nav.settings}</span>
-            </button>
-          </li>
-        </ul>
-      </nav>
-
       <main id="main-content" className="app-main">
         <div className="view-header">
           <h1 ref={mainHeadingRef} tabIndex={-1}>
@@ -352,7 +362,10 @@ export function App() {
           gpsNotice={gpsNotice}
           onDismissGpsNotice={() => setGpsNotice(null)}
           onBackToSanPedro={() => handleSelectLocation(DEFAULT_LOCATION)}
-          onOpenLocationSearch={() => setLocationModalOpen(true)}
+          onOpenLocationSearch={() => {
+            setLocationModalMounted(true);
+            setLocationModalOpen(true);
+          }}
           onRetryAll={() => weatherState.refreshAll(true)}
         />
 
@@ -403,25 +416,28 @@ export function App() {
 
         {activeTab === 'risks' && (
           <ErrorBoundary fallbackTitle="Error al mostrar el detalle de riesgos">
-            <AlertsPanel alerts={weatherState.alerts} />
-            <FloodDetail
-              flood={weatherState.flood}
-              error={weatherState.errors.flood}
-              isOfflineCache={weatherState.isShowingCachedOffline}
-              cachedSavedAt={weatherState.cachedSavedAt}
-              onRetry={() => weatherState.retryDomain('flood')}
-            />
-            <WildfireDetail
-              wildfire={weatherState.wildfire}
-              airQuality={weatherState.airQuality}
-              error={weatherState.errors.wildfire}
-              tempUnit={preferences.tempUnit}
-              windUnit={preferences.windUnit}
-              isOfflineCache={weatherState.isShowingCachedOffline}
-              cachedSavedAt={weatherState.cachedSavedAt}
-              onRetry={() => weatherState.retryDomain('wildfire')}
-              onOpenMap={() => setActiveTab('map')}
-            />
+            <Suspense
+              fallback={
+                <section className="card" aria-busy="true">
+                  <h2>Cargando detalle de riesgos y avisos...</h2>
+                  <div className="skeleton" style={{ height: '240px', width: '100%' }} />
+                </section>
+              }
+            >
+              <LazyRisksView
+                alerts={weatherState.alerts}
+                flood={weatherState.flood}
+                wildfire={weatherState.wildfire}
+                airQuality={weatherState.airQuality}
+                errors={weatherState.errors}
+                tempUnit={preferences.tempUnit}
+                windUnit={preferences.windUnit}
+                isOfflineCache={weatherState.isShowingCachedOffline}
+                cachedSavedAt={weatherState.cachedSavedAt}
+                onRetryDomain={weatherState.retryDomain}
+                onOpenMap={() => setActiveTab('map')}
+              />
+            </Suspense>
           </ErrorBoundary>
         )}
 
@@ -453,21 +469,30 @@ export function App() {
 
         {activeTab === 'settings' && (
           <ErrorBoundary fallbackTitle="Error al mostrar los ajustes">
-            <SettingsView
-              preferences={preferences}
-              favorites={favorites}
-              weather={weatherState.weather}
-              airQuality={weatherState.airQuality}
-              flood={weatherState.flood}
-              wildfire={weatherState.wildfire}
-              onUpdatePreferences={updatePreferences}
-              onSelectLocation={(loc) => {
-                handleSelectLocation(loc);
-                setActiveTab('home');
-              }}
-              onRemoveFavorite={handleRemoveFavorite}
-              onClearAllData={handleClearAllData}
-            />
+            <Suspense
+              fallback={
+                <section className="card" aria-busy="true">
+                  <h2>Cargando ajustes y fuentes...</h2>
+                  <div className="skeleton" style={{ height: '240px', width: '100%' }} />
+                </section>
+              }
+            >
+              <LazySettingsView
+                preferences={preferences}
+                favorites={favorites}
+                weather={weatherState.weather}
+                airQuality={weatherState.airQuality}
+                flood={weatherState.flood}
+                wildfire={weatherState.wildfire}
+                onUpdatePreferences={updatePreferences}
+                onSelectLocation={(loc) => {
+                  handleSelectLocation(loc);
+                  setActiveTab('home');
+                }}
+                onRemoveFavorite={handleRemoveFavorite}
+                onClearAllData={handleClearAllData}
+              />
+            </Suspense>
           </ErrorBoundary>
         )}
       </main>
@@ -476,17 +501,21 @@ export function App() {
         <DisclaimerBanner />
       </footer>
 
-      <LocationModal
-        open={locationModalOpen}
-        isOnline={isOnline}
-        activeLocation={activeLocation}
-        favorites={favorites}
-        onClose={() => setLocationModalOpen(false)}
-        onSelectLocation={handleSelectLocation}
-        onToggleFavorite={handleToggleFavorite}
-        onRequestGps={handleRequestGps}
-        gpsLoading={gpsLoading}
-      />
+      {locationModalMounted && (
+        <Suspense fallback={null}>
+          <LazyLocationModal
+            open={locationModalOpen}
+            isOnline={isOnline}
+            activeLocation={activeLocation}
+            favorites={favorites}
+            onClose={() => setLocationModalOpen(false)}
+            onSelectLocation={handleSelectLocation}
+            onToggleFavorite={handleToggleFavorite}
+            onRequestGps={handleRequestGps}
+            gpsLoading={gpsLoading}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

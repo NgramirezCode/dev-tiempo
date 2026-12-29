@@ -5,14 +5,8 @@ import {
   MAX_FAVORITE_LOCATIONS,
 } from '@shared/constants/geography';
 import { buildLocationCacheKey } from '@shared/risk/geo';
-import { LocationItemSchema, type LocationItem } from '@shared/schemas/location';
-import {
-  LocationCacheEntrySchema,
-  UserPreferencesSchema,
-  type LocationCacheEntry,
-  type UserPreferences,
-} from '@shared/schemas/preferences';
-import { z } from 'zod';
+import type { LocationItem } from '@shared/schemas/location';
+import type { LocationCacheEntry, UserPreferences } from '@shared/schemas/preferences';
 
 const DEFAULT_PREFERENCES: UserPreferences = {
   theme: 'system',
@@ -21,7 +15,57 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   activeLocationId: DEFAULT_LOCATION_DATA.id,
 };
 
-export const DEFAULT_LOCATION: LocationItem = LocationItemSchema.parse(DEFAULT_LOCATION_DATA);
+export const DEFAULT_LOCATION: LocationItem = { ...DEFAULT_LOCATION_DATA };
+
+// Caché L1 en memoria para evitar lecturas/parseos redundantes de localStorage en el main thread
+const memoryLocationCache = new Map<string, LocationCacheEntry>();
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isValidTheme(v: unknown): v is UserPreferences['theme'] {
+  return v === 'system' || v === 'light' || v === 'dark';
+}
+
+function isValidTempUnit(v: unknown): v is UserPreferences['tempUnit'] {
+  return v === 'C' || v === 'F';
+}
+
+function isValidWindUnit(v: unknown): v is UserPreferences['windUnit'] {
+  return v === 'kmh' || v === 'ms';
+}
+
+function isValidLocationItem(value: unknown): value is LocationItem {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.id === 'string' &&
+    value.id.length > 0 &&
+    typeof value.name === 'string' &&
+    value.name.length > 0 &&
+    typeof value.admin1 === 'string' &&
+    value.admin1.length > 0 &&
+    typeof value.latitude === 'number' &&
+    Number.isFinite(value.latitude) &&
+    value.latitude >= -90 &&
+    value.latitude <= 90 &&
+    typeof value.longitude === 'number' &&
+    Number.isFinite(value.longitude) &&
+    value.longitude >= -180 &&
+    value.longitude <= 180 &&
+    typeof value.isInPba === 'boolean'
+  );
+}
+
+function isValidLocationCacheEntry(value: unknown): value is LocationCacheEntry {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.cacheKey === 'string' &&
+    value.cacheKey.length > 0 &&
+    typeof value.savedAt === 'string' &&
+    value.savedAt.length > 0
+  );
+}
 
 function safeGetStorage(key: string): string | null {
   try {
@@ -51,8 +95,17 @@ export function loadPreferences(): UserPreferences {
   const raw = safeGetStorage(STORAGE_KEYS.preferences);
   if (!raw) return DEFAULT_PREFERENCES;
   try {
-    const parsed = UserPreferencesSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : DEFAULT_PREFERENCES;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return DEFAULT_PREFERENCES;
+    return {
+      theme: isValidTheme(parsed.theme) ? parsed.theme : DEFAULT_PREFERENCES.theme,
+      tempUnit: isValidTempUnit(parsed.tempUnit) ? parsed.tempUnit : DEFAULT_PREFERENCES.tempUnit,
+      windUnit: isValidWindUnit(parsed.windUnit) ? parsed.windUnit : DEFAULT_PREFERENCES.windUnit,
+      activeLocationId:
+        typeof parsed.activeLocationId === 'string' && parsed.activeLocationId.length > 0
+          ? parsed.activeLocationId
+          : DEFAULT_PREFERENCES.activeLocationId,
+    };
   } catch {
     return DEFAULT_PREFERENCES;
   }
@@ -66,12 +119,12 @@ export function loadFavorites(): LocationItem[] {
   const raw = safeGetStorage(STORAGE_KEYS.favorites);
   if (!raw) return [DEFAULT_LOCATION];
   try {
-    const parsed = z.array(LocationItemSchema).safeParse(JSON.parse(raw));
-    if (!parsed.success || parsed.data.length === 0) {
-      return [DEFAULT_LOCATION];
-    }
-    const hasDefault = parsed.data.some((loc) => loc.id === DEFAULT_LOCATION.id);
-    const list = hasDefault ? parsed.data : [DEFAULT_LOCATION, ...parsed.data];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [DEFAULT_LOCATION];
+    const valid = parsed.filter(isValidLocationItem);
+    if (valid.length === 0) return [DEFAULT_LOCATION];
+    const hasDefault = valid.some((loc) => loc.id === DEFAULT_LOCATION.id);
+    const list = hasDefault ? valid : [DEFAULT_LOCATION, ...valid];
     return list.slice(0, MAX_FAVORITE_LOCATIONS);
   } catch {
     return [DEFAULT_LOCATION];
@@ -87,8 +140,9 @@ function loadCacheIndex(): string[] {
   const raw = safeGetStorage(STORAGE_KEYS.cacheIndex);
   if (!raw) return [];
   try {
-    const parsed = z.array(z.string()).safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === 'string');
   } catch {
     return [];
   }
@@ -100,11 +154,16 @@ function saveCacheIndex(keys: string[]): void {
 
 export function loadLocationCache(latitude: number, longitude: number): LocationCacheEntry | null {
   const cacheKey = buildLocationCacheKey(latitude, longitude);
+  const inMem = memoryLocationCache.get(cacheKey);
+  if (inMem) return inMem;
+
   const raw = safeGetStorage(`${STORAGE_KEYS.cachePrefix}${cacheKey}`);
   if (!raw) return null;
   try {
-    const parsed = LocationCacheEntrySchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isValidLocationCacheEntry(parsed)) return null;
+    memoryLocationCache.set(cacheKey, parsed);
+    return parsed;
   } catch {
     return null;
   }
@@ -116,7 +175,7 @@ export function saveLocationCache(
   partial: Partial<Omit<LocationCacheEntry, 'cacheKey' | 'savedAt'>>,
 ): LocationCacheEntry {
   const cacheKey = buildLocationCacheKey(latitude, longitude);
-  const existing = loadLocationCache(latitude, longitude);
+  const existing = memoryLocationCache.get(cacheKey) ?? loadLocationCache(latitude, longitude);
   const next: LocationCacheEntry = {
     cacheKey,
     savedAt: new Date().toISOString(),
@@ -127,6 +186,7 @@ export function saveLocationCache(
     wildfire: partial.wildfire !== undefined ? partial.wildfire : (existing?.wildfire ?? null),
   };
 
+  memoryLocationCache.set(cacheKey, next);
   safeSetStorage(`${STORAGE_KEYS.cachePrefix}${cacheKey}`, JSON.stringify(next));
 
   // Política LRU: máximo 10 ubicaciones guardadas en caché local
@@ -135,6 +195,7 @@ export function saveLocationCache(
   while (index.length > MAX_CACHED_LOCATIONS) {
     const evicted = index.pop();
     if (evicted) {
+      memoryLocationCache.delete(evicted);
       safeRemoveStorage(`${STORAGE_KEYS.cachePrefix}${evicted}`);
     }
   }
@@ -147,6 +208,7 @@ export function saveLocationCache(
  * Derecho de supresión instantáneo (Ley 25.326): elimina preferencias, favoritos y caché offline.
  */
 export async function clearAllLocalData(): Promise<void> {
+  memoryLocationCache.clear();
   const index = loadCacheIndex();
   for (const cacheKey of index) {
     safeRemoveStorage(`${STORAGE_KEYS.cachePrefix}${cacheKey}`);

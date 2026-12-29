@@ -477,3 +477,59 @@ test('HTTP 500 sin caché local y navegador online muestra error de servidor y N
     page.getByText(/Sin conexión y sin datos guardados para esta ubicación/),
   ).toHaveCount(0);
 });
+
+test('Encabezado sticky y pestañas sin solapamiento al scrollear en Mapa (escritorio 1280×800 y móvil 390×844)', async ({
+  page,
+}) => {
+  await setupDeterministicApiMocks(page);
+
+  // 1. Escritorio 1280×800: <header> y <nav> integrados en una sola barra sticky sin colisión
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Mapa' }).click();
+  await expect(page.getByRole('heading', { name: /Mapa interactivo PBA/ })).toBeVisible();
+
+  await page.evaluate(() => window.scrollTo(0, 220));
+  const desktopBoxes = await page.evaluate(() => {
+    const header = document.querySelector('header.app-header')?.getBoundingClientRect();
+    const locBtn = document.querySelector('.location-trigger')?.getBoundingClientRect();
+    const nav = document.querySelector('nav.main-nav')?.getBoundingClientRect();
+    const actions = document.querySelector('.header-actions')?.getBoundingClientRect();
+    return {
+      header,
+      locBtn,
+      nav,
+      actions,
+      overflowX: document.documentElement.scrollWidth > window.innerWidth,
+    };
+  });
+
+  expect(desktopBoxes.overflowX).toBe(false);
+  expect(desktopBoxes.header).not.toBeNull();
+  expect(desktopBoxes.locBtn).not.toBeNull();
+  expect(desktopBoxes.nav).not.toBeNull();
+  expect(desktopBoxes.actions).not.toBeNull();
+  // Barra única compacta pegada arriba (top = 0, altura <= 76 px)
+  expect(desktopBoxes.header!.top).toBeGreaterThanOrEqual(0);
+  expect(desktopBoxes.header!.height).toBeLessThanOrEqual(76);
+  // Sin solapamiento horizontal entre selector de ubicación, pestañas y acciones
+  expect(desktopBoxes.locBtn!.right).toBeLessThanOrEqual(desktopBoxes.nav!.left + 1);
+  expect(desktopBoxes.nav!.right).toBeLessThanOrEqual(desktopBoxes.actions!.left + 1);
+
+  // 2. Móvil 390×844: header arriba sticky y nav abajo fixed sin solaparse ni desbordar
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => window.scrollTo(0, 260));
+  const mobileBoxes = await page.evaluate(() => {
+    const header = document.querySelector('header.app-header')?.getBoundingClientRect();
+    const nav = document.querySelector('nav.main-nav')?.getBoundingClientRect();
+    return {
+      header,
+      nav,
+      overflowX: document.documentElement.scrollWidth > window.innerWidth,
+    };
+  });
+
+  expect(mobileBoxes.overflowX).toBe(false);
+  expect(mobileBoxes.header!.top).toBeGreaterThanOrEqual(0);
+  expect(mobileBoxes.header!.bottom).toBeLessThan(mobileBoxes.nav!.top);
+});

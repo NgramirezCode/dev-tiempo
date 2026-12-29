@@ -6,7 +6,7 @@ import type { FloodRiskSnapshot } from '@shared/schemas/flood';
 import type { LocationItem } from '@shared/schemas/location';
 import type { WeatherSnapshot } from '@shared/schemas/weather';
 import type { WildfireSnapshot } from '@shared/schemas/wildfire';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ClientApiError,
   fetchAirQualitySnapshot,
@@ -15,6 +15,17 @@ import {
   fetchWildfireSnapshot,
 } from './apiClient';
 import { loadLocationCache, saveLocationCache } from './storage';
+
+async function yieldToMain(): Promise<void> {
+  if (typeof window !== 'undefined') {
+    const sched = (window as Window & { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+    if (sched && typeof sched.yield === 'function') {
+      await sched.yield();
+      return;
+    }
+  }
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
 
 export interface DomainErrors {
   weather: ClientApiError | null;
@@ -177,7 +188,6 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
       if (floodRes.status === 'fulfilled') {
         allFailedWithNetwork = false;
         nextFlood = floodRes.value;
-        setFlood(floodRes.value);
       } else {
         const err = toClientError(floodRes.reason);
         nextErrors.flood = err;
@@ -187,11 +197,20 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
       if (wildfireRes.status === 'fulfilled') {
         allFailedWithNetwork = false;
         nextWildfire = wildfireRes.value;
-        setWildfire(wildfireRes.value);
       } else {
         const err = toClientError(wildfireRes.reason);
         nextErrors.wildfire = err;
         if (!err.isNetworkError || err.httpStatus !== 0) allFailedWithNetwork = false;
+      }
+
+      // Ceder el main thread antes de hidratar dominios secundarios y persistir en localStorage (Modern Web Guidance)
+      if (nextFlood || nextWildfire) {
+        await yieldToMain();
+        if (controller.signal.aborted) return;
+        startTransition(() => {
+          if (nextFlood) setFlood(nextFlood);
+          if (nextWildfire) setWildfire(nextWildfire);
+        });
       }
 
       if (nextWeather || nextAq || nextFlood || nextWildfire) {

@@ -334,3 +334,5 @@ export function LocationModal({
     </dialog>
   );
 }
+
+export default LocationModal;
