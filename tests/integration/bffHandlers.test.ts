@@ -52,7 +52,7 @@ describe('Integración de endpoints BFF (/api/*)', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe(
-      'public, s-maxage=900, stale-while-revalidate=1800',
+      'public, max-age=0, s-maxage=900, stale-while-revalidate=1800',
     );
     const body = await res.json();
     expect(body.status).toBe('ok');
@@ -133,7 +133,7 @@ describe('Integración de endpoints BFF (/api/*)', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe(
-      'public, s-maxage=1800, stale-while-revalidate=3600',
+      'public, max-age=0, s-maxage=1800, stale-while-revalidate=3600',
     );
     const body = await res.json();
     expect(body.current.category).toBe('high');
@@ -160,7 +160,7 @@ describe('Integración de endpoints BFF (/api/*)', () => {
     );
     expect(inaRes.status).toBe(200);
     expect(inaRes.headers.get('cache-control')).toBe(
-      'public, s-maxage=1800, stale-while-revalidate=7200',
+      'public, max-age=0, s-maxage=1800, stale-while-revalidate=7200',
     );
     const inaBody = await inaRes.json();
     expect(inaBody.hydrologySource).toBe('ina_real_gauge');
@@ -180,7 +180,7 @@ describe('Integración de endpoints BFF (/api/*)', () => {
     const okRes = await handleFloodRequest(req, { HYDROLOGY_INA_ENABLED: 'false' }, okFetch);
     expect(okRes.status).toBe(200);
     expect(okRes.headers.get('cache-control')).toBe(
-      'public, s-maxage=10800, stale-while-revalidate=43200',
+      'public, max-age=0, s-maxage=10800, stale-while-revalidate=43200',
     );
     const okBody = await okRes.json();
     expect(okBody.hydrologySource).toBe('glofas_fallback');
@@ -214,7 +214,7 @@ describe('Integración de endpoints BFF (/api/*)', () => {
     );
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe(
-      'public, s-maxage=1800, stale-while-revalidate=7200',
+      'public, max-age=0, s-maxage=1800, stale-while-revalidate=7200',
     );
     const body = await res.json();
     expect(body.enabled).toBe(true);
@@ -306,7 +306,7 @@ describe('Integración de endpoints BFF (/api/*)', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe(
-      'public, s-maxage=1200, stale-while-revalidate=7200',
+      'public, max-age=0, s-maxage=1200, stale-while-revalidate=7200',
     );
     const rawText = await res.text();
     expect(rawText).not.toContain(secretKey);
@@ -323,7 +323,7 @@ describe('Integración de endpoints BFF (/api/*)', () => {
     const res = await handleGeocodeRequest(req, {}, mockFetch);
 
     expect(res.status).toBe(200);
-    expect(res.headers.get('cache-control')).toBe('public, s-maxage=86400');
+    expect(res.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=86400');
     const body = await res.json();
     expect(body.results[0].admin1).toBe('Buenos Aires');
     expect(body.results[0].isInPba).toBe(true);
@@ -462,6 +462,7 @@ describe('Integración de endpoints BFF (/api/*)', () => {
     expect(res.status).toBe(200);
     expect(text).not.toContain('REAL_SECRET_KEY_XYZ');
     const json = JSON.parse(text);
+    expect(json.version).toBe('0.4.1');
     expect(json.firmsConfigured).toBe(true);
     expect(json.metUserAgentConfigured).toBe(true);
   });

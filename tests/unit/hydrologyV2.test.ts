@@ -142,6 +142,16 @@ describe('Adaptador INA SIyAH (api/_lib/adapters/inaHydrology.ts)', () => {
     const rosario = cores.find((c) => c.catalog.unid === 34);
     expect(rosario?.telemetryKind).toBe('sat2_hourly');
     expect(rosario?.heightM).toBe(5.03);
+
+    // Verificación puntual Victoria (v0.4.1): usa sat2 horario 29438 (5,41 m) y cota oficial PNA 4,90 m -> Evacuación
+    const victoria = cores.find((c) => c.catalog.unid === 32);
+    expect(victoria).toBeDefined();
+    expect(victoria?.telemetryKind).toBe('sat2_hourly');
+    expect(victoria?.seriesId).toBe(29438);
+    expect(victoria?.heightM).toBe(5.41);
+    expect(victoria?.alertLevelM).toBe(4.6);
+    expect(victoria?.evacuationLevelM).toBe(4.9);
+    expect(victoria?.officialStatus).toBe('evacuation');
   });
 
   it('normaliza respaldo puntual /a5/obs/puntual/series/{id}/observaciones para San Pedro', () => {
@@ -335,5 +345,69 @@ describe('Modelo Hidrológico v2: Sudestada, Escala Real INA/PNA y Topología (A
     expect(formatSignedDeltaM(0.05)).toBe('+0,05 m');
     expect(formatSignedDeltaM(-0.01)).toBe('-0,01 m');
     expect(formatSignedDeltaM(null)).toBe('—');
+  });
+
+  it('resume la onda aguas arriba con +N más cuando hay más de 3 puertos en alerta/evacuación', () => {
+    const sp = makeStation({ heightM: 3.17, officialStatus: 'normal' });
+    const fiveUpstream: HydrologyStationSnapshot[] = [
+      makeStation({
+        stationId: 'ina-31',
+        name: 'Diamante',
+        role: 'upstream',
+        corridorOrder: 1,
+        heightM: 5.82,
+        alertLevelM: 5.3,
+        evacuationLevelM: 5.5,
+        officialStatus: 'evacuation',
+      }),
+      makeStation({
+        stationId: 'ina-32',
+        name: 'Victoria',
+        role: 'upstream',
+        corridorOrder: 2,
+        heightM: 5.41,
+        alertLevelM: 4.6,
+        evacuationLevelM: 4.9,
+        officialStatus: 'evacuation',
+      }),
+      makeStation({
+        stationId: 'ina-34',
+        name: 'Rosario',
+        role: 'upstream',
+        corridorOrder: 3,
+        heightM: 5.09,
+        alertLevelM: 5.0,
+        evacuationLevelM: 5.25,
+        officialStatus: 'alert',
+        trend: 'rising',
+      }),
+      makeStation({
+        stationId: 'ina-35',
+        name: 'Villa Constitución',
+        role: 'upstream',
+        corridorOrder: 4,
+        heightM: 4.12,
+        alertLevelM: 4.0,
+        evacuationLevelM: 4.5,
+        officialStatus: 'alert',
+        trend: 'rising',
+      }),
+      makeStation({
+        stationId: 'ina-37',
+        name: 'Ramallo',
+        role: 'upstream',
+        corridorOrder: 6,
+        heightM: 3.69,
+        alertLevelM: 3.5,
+        evacuationLevelM: 4.0,
+        officialStatus: 'alert',
+        trend: 'rising',
+      }),
+    ];
+
+    const gauge = computeGaugeSubIndex(sp, [...fiveUpstream, sp]);
+    const waveFactor = gauge.factors.find((f) => f.id === 'hydrology-upstream-wave');
+    expect(waveFactor?.label).toContain('(5 puertos)');
+    expect(waveFactor?.valueFormatted).toBe('Rosario, Villa Constitución, Ramallo +2 más (+6 pts)');
   });
 });

@@ -25,24 +25,17 @@ const MOCK_WEATHER = {
     conditionLabelEs: 'Tormenta eléctrica con granizo débil',
     isDay: true,
   },
-  hourly: [
-    {
-      time: '2026-12-29T12:00:00-03:00',
-      temperatureC: 28.4,
-      precipitationProbabilityPct: 70,
-      precipitationMm: 2.5,
-      windSpeedKmh: 22,
-      weatherCode: 96,
-    },
-    {
-      time: '2026-12-29T13:00:00-03:00',
-      temperatureC: 29.0,
-      precipitationProbabilityPct: 40,
-      precipitationMm: 0.4,
-      windSpeedKmh: 19,
-      weatherCode: 3,
-    },
-  ],
+  hourly: Array.from({ length: 30 }, (_, idx) => {
+    const dt = new Date(Date.parse('2026-12-29T15:00:00Z') + idx * 3_600_000 - 3 * 3_600_000);
+    return {
+      time: `${dt.toISOString().slice(0, 19)}-03:00`,
+      temperatureC: idx === 0 ? 28.4 : 29.0 - (idx % 4),
+      precipitationProbabilityPct: idx === 0 ? 70 : 40,
+      precipitationMm: idx === 0 ? 2.5 : 0.4,
+      windSpeedKmh: idx === 0 ? 22 : 19,
+      weatherCode: idx === 0 ? 96 : 3,
+    };
+  }),
   daily: [
     {
       date: '2026-12-29',
@@ -481,7 +474,20 @@ test('Flujo principal completo: San Pedro, riesgos, mapa, favoritos, tema oscuro
     page.getByRole('heading', { name: 'Riesgo de Inundación', exact: true }),
   ).toBeVisible();
   await expect(page.getByText(/3,17 m/).first()).toBeVisible();
+  // Consistencia Portada/Detalle v0.4.1: 3 zonas en FloodCard + Puntaje y alta/nom. en WildfireCard
+  await expect(page.getByText(/Barranca: Bajo · Costanera: Moderado · Islas: Alto/)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Incendios y Humo', exact: true })).toBeVisible();
+  await expect(page.getByText('1 (1 alta/nom.)')).toBeVisible();
+  await expect(page.getByText('Puntaje estimado: 64/100')).toBeVisible();
+  // Título horario dinámico 24 h <-> 48 h
+  await expect(
+    page.getByRole('heading', { name: 'Próximas 24 horas (UTC-3)', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Ver 48 h' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Próximas 48 horas (UTC-3)', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Ver 24 h' }).click();
   await expect(page.getByText(/Open-Meteo Forecast/)).toBeVisible();
   await expect(page.getByText(/UTC-3/).first()).toBeVisible();
 
@@ -490,9 +496,35 @@ test('Flujo principal completo: San Pedro, riesgos, mapa, favoritos, tema oscuro
   await expect(smnLink).toBeVisible();
   await expect(page.getByText('Aviso estimado (no oficial)').first()).toBeVisible();
 
-  // 2. Navegar a Mapa y probar conmutación de capas + vista accesible en tabla
-  await page.getByRole('button', { name: 'Mapa' }).click();
+  // 1b. Navegar a Riesgos para verificar barra de cotas anclada, topología, GloFAS y aclaración 30-30-30
+  await page.getByRole('button', { name: /Riesgos/ }).click();
+  await expect(page.getByText('Alerta 3,40 m')).toBeVisible();
+  await expect(page.getByText('Evac. 3,60 m')).toBeVisible();
+  await expect(
+    page.getByText(/hora pico más desfavorable evaluada en las próximas 24 h/),
+  ).toBeVisible();
+  const gaugeCheck = await page.evaluate(() => {
+    const fill = document.querySelector('.gauge-bar-fill')?.getBoundingClientRect();
+    const alertMarker = document.querySelector('.gauge-marker-alert')?.getBoundingClientRect();
+    const alertLabel = document.querySelector('.gauge-threshold-alert')?.getBoundingClientRect();
+    const evacLabel = document.querySelector('.gauge-threshold-evac')?.getBoundingClientRect();
+    return {
+      fillRight: fill?.right ?? 0,
+      alertMarkerX: alertMarker ? (alertMarker.left + alertMarker.right) / 2 : 0,
+      alertLabelCenter: alertLabel ? (alertLabel.left + alertLabel.right) / 2 : 0,
+      alertLabelBottom: alertLabel?.bottom ?? 0,
+      evacLabelTop: evacLabel?.top ?? 0,
+    };
+  });
+  // En estado Normal (3,17 m < 3,40 m), la marca y etiqueta Alerta quedan alineadas a la derecha del fin de la barra verde y sin solapamiento vertical con Evac.
+  expect(gaugeCheck.alertMarkerX).toBeGreaterThan(gaugeCheck.fillRight);
+  expect(Math.abs(gaugeCheck.alertLabelCenter - gaugeCheck.alertMarkerX)).toBeLessThan(28);
+  expect(gaugeCheck.alertLabelBottom).toBeLessThan(gaugeCheck.evacLabelTop);
+
+  // 2. Navegar a Mapa y probar conmutación de capas + atribución INA + vista accesible en tabla
+  await page.getByRole('button', { name: 'Mapa', exact: true }).click();
   await expect(page.getByRole('heading', { name: /Mapa interactivo PBA/ })).toBeVisible();
+  await expect(page.getByText(/INA SIyAH \(Red PNA \/ SAT2\)/)).toBeVisible();
 
   const hotspotsLayerBtn = page.getByRole('button', { name: /Focos FIRMS/ });
   await expect(hotspotsLayerBtn).toHaveAttribute('aria-pressed', 'true');

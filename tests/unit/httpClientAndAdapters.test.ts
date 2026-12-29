@@ -400,7 +400,10 @@ describe('Seguridad en errores, CORS, headers y redacción de secretos (api/_lib
     expect(jsonRes.headers.get('x-custom')).toBe('1');
     expect(
       buildCacheControlHeader({ sMaxAgeSeconds: 86400, staleWhileRevalidateSeconds: 86400 }),
-    ).toBe('public, s-maxage=86400');
+    ).toBe('public, max-age=0, s-maxage=86400');
+    expect(
+      buildCacheControlHeader({ sMaxAgeSeconds: 1800, staleWhileRevalidateSeconds: 7200 }),
+    ).toBe('public, max-age=0, s-maxage=1800, stale-while-revalidate=7200');
   });
 
   it('maskSecret redacta secretos y logBffEvent sanitiza eventos de error 500', () => {
