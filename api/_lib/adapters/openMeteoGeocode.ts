@@ -2,17 +2,17 @@ import {
   DEFAULT_COUNTRY_CODE,
   DEFAULT_TIMEZONE,
   PBA_ADMIN1_PRIORITY_NAMES,
-} from '@shared/constants/geography';
-import { OFFICIAL_URLS, SOURCE_CATALOG } from '@shared/constants/sources';
-import { isInsidePbaBbox } from '@shared/risk/geo';
+} from '../../../shared/constants/geography.js';
+import { OFFICIAL_URLS, SOURCE_CATALOG } from '../../../shared/constants/sources.js';
+import { isInsidePbaBbox } from '../../../shared/risk/geo.js';
 import {
   GeocodeResponseSchema,
   type GeocodeResponse,
   type LocationItem,
-} from '@shared/schemas/location';
+} from '../../../shared/schemas/location.js';
 import { z } from 'zod';
-import { BffError } from '../errors';
-import { fetchJsonWithResilience } from '../httpClient';
+import { BffError } from '../errors.js';
+import { fetchJsonWithResilience } from '../httpClient.js';
 
 const OpenMeteoGeocodeRawSchema = z.object({
   results: z

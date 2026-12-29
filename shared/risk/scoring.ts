@@ -1,5 +1,5 @@
-import { RISK_SCORE_THRESHOLDS, WILDFIRE_RISK_THRESHOLDS } from '../constants/risk';
-import type { RiskLevel } from '../schemas/common';
+import { RISK_SCORE_THRESHOLDS, WILDFIRE_RISK_THRESHOLDS } from '../constants/risk.js';
+import type { RiskLevel } from '../schemas/common.js';
 
 export interface ScorePoint {
   readonly value: number;

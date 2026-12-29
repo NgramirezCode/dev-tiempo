@@ -35,7 +35,7 @@
       "destination": "/api/$1"
     },
     {
-      "source": "/((?!api/|assets/|icons/|sw\\.js|workbox-.*|manifest\\.webmanifest|favicon\\.svg).*)",
+      "source": "/((?!api/|api$|_logs$|_logs/|_vercel$|_vercel/|assets/|icons/|sw\\.js$|registerSW\\.js$|workbox-|manifest\\.webmanifest$|favicon\\.svg$|favicon\\.ico$|robots\\.txt$).*)",
       "destination": "/index.html"
     }
   ]

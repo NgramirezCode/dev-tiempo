@@ -1,5 +1,5 @@
-import { DEFAULT_UPSTREAM_TIMEOUT_MS } from '@shared/constants/cache';
-import { ALLOWED_FIRMS_SOURCES, DEFAULT_FIRMS_SOURCES } from '@shared/constants/sources';
+import { DEFAULT_UPSTREAM_TIMEOUT_MS } from '../../shared/constants/cache.js';
+import { ALLOWED_FIRMS_SOURCES, DEFAULT_FIRMS_SOURCES } from '../../shared/constants/sources.js';
 
 export type RawEnvSource = Record<string, string | undefined>;
 

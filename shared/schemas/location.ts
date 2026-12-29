@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { DEFAULT_COUNTRY_CODE, DEFAULT_TIMEZONE } from '../constants/geography';
-import { DataAttributionSchema, IsoTimestampSchema, SnapshotStatusSchema } from './common';
+import { DEFAULT_COUNTRY_CODE, DEFAULT_TIMEZONE } from '../constants/geography.js';
+import { DataAttributionSchema, IsoTimestampSchema, SnapshotStatusSchema } from './common.js';
 
 export const LocationItemSchema = z.object({
   id: z.string().min(1),

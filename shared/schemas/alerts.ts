@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { OFFICIAL_URLS } from '../constants/sources';
-import { DataAttributionSchema, IsoTimestampSchema, RiskLevelSchema } from './common';
+import { OFFICIAL_URLS } from '../constants/sources.js';
+import { DataAttributionSchema, IsoTimestampSchema, RiskLevelSchema } from './common.js';
 
 export const AlertItemSchema = z.object({
   id: z.string(),

@@ -1,16 +1,16 @@
-import { DEFAULT_TIMEZONE } from '@shared/constants/geography';
-import { OFFICIAL_URLS, SOURCE_CATALOG } from '@shared/constants/sources';
-import { normalizeOpenMeteoLocalTimestamp } from '@shared/risk/datetime';
-import { isInsidePbaBbox } from '@shared/risk/geo';
-import { classifyAirQuality } from '@shared/risk/scoring';
+import { DEFAULT_TIMEZONE } from '../../../shared/constants/geography.js';
+import { OFFICIAL_URLS, SOURCE_CATALOG } from '../../../shared/constants/sources.js';
+import { normalizeOpenMeteoLocalTimestamp } from '../../../shared/risk/datetime.js';
+import { isInsidePbaBbox } from '../../../shared/risk/geo.js';
+import { classifyAirQuality } from '../../../shared/risk/scoring.js';
 import {
   AirQualitySnapshotSchema,
   type AirQualityHourlyPoint,
   type AirQualitySnapshot,
-} from '@shared/schemas/airQuality';
+} from '../../../shared/schemas/airQuality.js';
 import { z } from 'zod';
-import { BffError } from '../errors';
-import { fetchJsonWithResilience } from '../httpClient';
+import { BffError } from '../errors.js';
+import { fetchJsonWithResilience } from '../httpClient.js';
 
 const NullableNumArray = z.array(z.number().nullable()).optional();
 

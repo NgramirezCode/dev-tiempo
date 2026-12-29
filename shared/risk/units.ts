@@ -1,5 +1,5 @@
-import { DEFAULT_LOCALE } from '../constants/geography';
-import type { TempUnit, WindUnit } from '../schemas/preferences';
+import { DEFAULT_LOCALE } from '../constants/geography.js';
+import type { TempUnit, WindUnit } from '../schemas/preferences.js';
 
 export function celsiusToFahrenheit(celsius: number): number {
   return (celsius * 9) / 5 + 32;

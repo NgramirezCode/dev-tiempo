@@ -5,8 +5,8 @@ import {
   RiskFactorSchema,
   RiskLevelSchema,
   SnapshotStatusSchema,
-} from './common';
-import { LocationItemSchema } from './location';
+} from './common.js';
+import { LocationItemSchema } from './location.js';
 
 export const FireConfidenceSchema = z.enum(['low', 'nominal', 'high']);
 export type FireConfidence = z.infer<typeof FireConfidenceSchema>;

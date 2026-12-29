@@ -1,13 +1,13 @@
-import { CACHE_POLICIES } from '@shared/constants/cache';
-import { evaluateFloodRisk } from '@shared/risk/floodRisk';
-import type { DataAttribution } from '@shared/schemas/common';
-import { FloodRiskSnapshotSchema } from '@shared/schemas/flood';
-import { fetchOpenMeteoFlood } from '../_lib/adapters/openMeteoFlood';
-import { fetchOpenMeteoForecast } from '../_lib/adapters/openMeteoForecast';
-import { readServerEnv, type RawEnvSource } from '../_lib/env';
-import { BffError, createErrorResponse, parseCoordinatesFromRequest } from '../_lib/errors';
-import { createJsonResponse, createOptionsResponse } from '../_lib/headers';
-import { logBffEvent } from '../_lib/logger';
+import { CACHE_POLICIES } from '../../shared/constants/cache.js';
+import { evaluateFloodRisk } from '../../shared/risk/floodRisk.js';
+import type { DataAttribution } from '../../shared/schemas/common.js';
+import { FloodRiskSnapshotSchema } from '../../shared/schemas/flood.js';
+import { fetchOpenMeteoFlood } from '../_lib/adapters/openMeteoFlood.js';
+import { fetchOpenMeteoForecast } from '../_lib/adapters/openMeteoForecast.js';
+import { readServerEnv, type RawEnvSource } from '../_lib/env.js';
+import { BffError, createErrorResponse, parseCoordinatesFromRequest } from '../_lib/errors.js';
+import { createJsonResponse, createOptionsResponse } from '../_lib/headers.js';
+import { logBffEvent } from '../_lib/logger.js';
 
 export async function handleFloodRequest(
   request: Request,

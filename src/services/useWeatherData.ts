@@ -33,6 +33,7 @@ export interface WeatherDataState {
   refreshing: boolean;
   cooldownActive: boolean;
   isShowingCachedOffline: boolean;
+  hasNetworkError: boolean;
   cachedSavedAt: string | null;
   errors: DomainErrors;
   wildfireDays: 1 | 2;
@@ -68,6 +69,7 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [cooldownActive, setCooldownActive] = useState<boolean>(false);
   const [isShowingCachedOffline, setIsShowingCachedOffline] = useState<boolean>(false);
+  const [hasNetworkError, setHasNetworkError] = useState<boolean>(false);
   const [cachedSavedAt, setCachedSavedAt] = useState<string | null>(null);
   const [errors, setErrors] = useState<DomainErrors>(EMPTY_ERRORS);
   const [wildfireDays, setWildfireDays] = useState<1 | 2>(2);
@@ -101,12 +103,14 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
       }
 
       if (!isOnline) {
-        setIsShowingCachedOffline(true);
+        setHasNetworkError(false);
+        setIsShowingCachedOffline(Boolean(cached));
         setLoading(false);
         setRefreshing(false);
         return;
       }
 
+      setHasNetworkError(false);
       setIsShowingCachedOffline(false);
       setRefreshing(true);
 
@@ -167,7 +171,7 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
       } else {
         const err = toClientError(weatherRes.reason);
         nextErrors.weather = err;
-        if (!err.isNetworkError) allFailedWithNetwork = false;
+        if (!err.isNetworkError || err.httpStatus !== 0) allFailedWithNetwork = false;
       }
 
       if (floodRes.status === 'fulfilled') {
@@ -177,7 +181,7 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
       } else {
         const err = toClientError(floodRes.reason);
         nextErrors.flood = err;
-        if (!err.isNetworkError) allFailedWithNetwork = false;
+        if (!err.isNetworkError || err.httpStatus !== 0) allFailedWithNetwork = false;
       }
 
       if (wildfireRes.status === 'fulfilled') {
@@ -187,7 +191,7 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
       } else {
         const err = toClientError(wildfireRes.reason);
         nextErrors.wildfire = err;
-        if (!err.isNetworkError) allFailedWithNetwork = false;
+        if (!err.isNetworkError || err.httpStatus !== 0) allFailedWithNetwork = false;
       }
 
       if (nextWeather || nextAq || nextFlood || nextWildfire) {
@@ -198,8 +202,14 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
           wildfire: nextWildfire,
         });
         setCachedSavedAt(saved.savedAt);
-      } else if (allFailedWithNetwork && cached) {
-        setIsShowingCachedOffline(true);
+        setHasNetworkError(false);
+        setIsShowingCachedOffline(false);
+      } else if (allFailedWithNetwork) {
+        setHasNetworkError(true);
+        setIsShowingCachedOffline(Boolean(cached));
+      } else {
+        setHasNetworkError(false);
+        setIsShowingCachedOffline(false);
       }
 
       setErrors(nextErrors);
@@ -254,6 +264,8 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
           setWildfire(data);
           saveLocationCache(location.latitude, location.longitude, { wildfire: data });
         }
+        setHasNetworkError(false);
+        setIsShowingCachedOffline(false);
       } catch (err) {
         setErrors((prev) => ({ ...prev, [domain]: toClientError(err) }));
       }
@@ -300,6 +312,7 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
     refreshing,
     cooldownActive,
     isShowingCachedOffline,
+    hasNetworkError,
     cachedSavedAt,
     errors,
     wildfireDays,

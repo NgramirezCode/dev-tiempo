@@ -1,5 +1,5 @@
-import { COORD_CACHE_DECIMALS, MET_NORWAY_MAX_DECIMALS } from '../constants/cache';
-import { EARTH_RADIUS_KM, PBA_BBOX } from '../constants/geography';
+import { COORD_CACHE_DECIMALS, MET_NORWAY_MAX_DECIMALS } from '../constants/cache.js';
+import { EARTH_RADIUS_KM, PBA_BBOX } from '../constants/geography.js';
 
 function toRadians(degrees: number): number {
   return (degrees * Math.PI) / 180;

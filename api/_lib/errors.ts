@@ -1,12 +1,11 @@
-import { isInsidePbaBbox, roundCoordsForCache } from '@shared/risk/geo';
+import { isInsidePbaBbox, roundCoordsForCache } from '../../shared/risk/geo.js';
 import {
   CoordinatesQuerySchema,
   type ApiErrorCode,
   type TypedApiError,
-} from '@shared/schemas/common';
-import type { ServerEnv } from './env';
-import { maskSecret } from './env';
-import { createJsonResponse } from './headers';
+} from '../../shared/schemas/common.js';
+import { maskSecret, type ServerEnv } from './env.js';
+import { createJsonResponse } from './headers.js';
 
 export class BffError extends Error {
   readonly code: ApiErrorCode;

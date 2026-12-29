@@ -1,5 +1,5 @@
-import type { CachePolicy } from '@shared/constants/cache';
-import type { ServerEnv } from './env';
+import type { CachePolicy } from '../../shared/constants/cache.js';
+import type { ServerEnv } from './env.js';
 
 export function buildSecurityHeaders(): Record<string, string> {
   return {

@@ -344,6 +344,7 @@ export function App() {
         <StatusBanners
           isOnline={isOnline}
           isShowingCachedOffline={weatherState.isShowingCachedOffline}
+          hasNetworkError={weatherState.hasNetworkError}
           cachedSavedAt={weatherState.cachedSavedAt}
           location={activeLocation}
           weather={weatherState.weather}

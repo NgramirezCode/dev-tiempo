@@ -1,18 +1,22 @@
-import { DEFAULT_TIMEZONE } from '@shared/constants/geography';
-import { OFFICIAL_URLS, SOURCE_CATALOG } from '@shared/constants/sources';
-import { describeWmoCode, metNorwaySymbolToWmo } from '@shared/constants/wmo';
-import { getTodayIsoDateAr } from '@shared/risk/datetime';
-import { isInsidePbaBbox, roundCoordinate, roundCoordsForMetNorway } from '@shared/risk/geo';
-import { msToKmh } from '@shared/risk/units';
+import { DEFAULT_TIMEZONE } from '../../../shared/constants/geography.js';
+import { OFFICIAL_URLS, SOURCE_CATALOG } from '../../../shared/constants/sources.js';
+import { describeWmoCode, metNorwaySymbolToWmo } from '../../../shared/constants/wmo.js';
+import { getTodayIsoDateAr } from '../../../shared/risk/datetime.js';
+import {
+  isInsidePbaBbox,
+  roundCoordinate,
+  roundCoordsForMetNorway,
+} from '../../../shared/risk/geo.js';
+import { msToKmh } from '../../../shared/risk/units.js';
 import {
   WeatherSnapshotSchema,
   type DailyWeatherPoint,
   type HourlyWeatherPoint,
   type WeatherSnapshot,
-} from '@shared/schemas/weather';
+} from '../../../shared/schemas/weather.js';
 import { z } from 'zod';
-import { BffError } from '../errors';
-import { fetchJsonWithResilience } from '../httpClient';
+import { BffError } from '../errors.js';
+import { fetchJsonWithResilience } from '../httpClient.js';
 
 const MetPeriodSchema = z
   .object({

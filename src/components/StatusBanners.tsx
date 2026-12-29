@@ -1,13 +1,22 @@
 import { formatDateTimeAr } from '@shared/risk/datetime';
 import type { LocationItem } from '@shared/schemas/location';
 import type { WeatherSnapshot } from '@shared/schemas/weather';
-import { AlertTriangle, Compass, Info, MapPinOff, RefreshCw, WifiOff } from 'lucide-react';
+import {
+  AlertTriangle,
+  Compass,
+  Info,
+  MapPinOff,
+  RefreshCw,
+  ServerCrash,
+  WifiOff,
+} from 'lucide-react';
 import { interpolateMessage, MESSAGES_ES_AR } from '@/i18n/es-AR';
 import type { DomainErrors } from '@/services/useWeatherData';
 
 interface StatusBannersProps {
   isOnline: boolean;
   isShowingCachedOffline: boolean;
+  hasNetworkError?: boolean;
   cachedSavedAt: string | null;
   location: LocationItem;
   weather: WeatherSnapshot | null;
@@ -20,11 +29,12 @@ interface StatusBannersProps {
 }
 
 /**
- * Cobertura visual explícita de los 7 casos borde obligatorios (docs/01 §3).
+ * Cobertura visual explícita de los casos borde de red, servidor, cuotas y ubicación (docs/01 §3).
  */
 export function StatusBanners({
   isOnline,
   isShowingCachedOffline,
+  hasNetworkError = false,
   cachedSavedAt,
   location,
   weather,
@@ -40,16 +50,29 @@ export function StatusBanners({
       (e) => e?.code === 'RATE_LIMITED',
     ) ?? null;
 
-  const isFallbackWeather = weather?.attribution.isFallback === true;
-  const showOffline = !isOnline || isShowingCachedOffline;
+  const serverErr =
+    [errors.weather, errors.flood, errors.wildfire].find(
+      (e) => e !== null && !e.isNetworkError && e.httpStatus >= 500,
+    ) ?? null;
 
-  if (!showOffline && location.isInPba && !isFallbackWeather && !rateLimitErr && !gpsNotice) {
+  const isFallbackWeather = weather?.attribution.isFallback === true;
+  const showOffline = !isOnline || isShowingCachedOffline || hasNetworkError;
+  const showServerError = !showOffline && serverErr !== null;
+
+  if (
+    !showOffline &&
+    !showServerError &&
+    location.isInPba &&
+    !isFallbackWeather &&
+    !rateLimitErr &&
+    !gpsNotice
+  ) {
     return null;
   }
 
   return (
     <div className="banners-stack">
-      {/* Caso borde 1: Modo offline */}
+      {/* Caso borde 1: Modo offline o fallo de transporte sin respuesta HTTP */}
       {showOffline && (
         <div className="banner banner-danger" role="alert">
           <div className="banner-content">
@@ -69,6 +92,30 @@ export function StatusBanners({
               <span>{MESSAGES_ES_AR.common.retry}</span>
             </button>
           )}
+        </div>
+      )}
+
+      {/* Error de servidor / servicio temporalmente no disponible (HTTP 5xx con red activa) */}
+      {showServerError && serverErr && (
+        <div className="banner banner-danger" role="alert">
+          <div className="banner-content">
+            <ServerCrash size={18} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
+            <div>
+              <strong>{MESSAGES_ES_AR.banners.serverErrorTitle}: </strong>
+              {cachedSavedAt
+                ? interpolateMessage(MESSAGES_ES_AR.banners.serverErrorCachedBody, {
+                    status: serverErr.httpStatus,
+                    timestamp: formatDateTimeAr(cachedSavedAt),
+                  })
+                : interpolateMessage(MESSAGES_ES_AR.banners.serverErrorBody, {
+                    status: serverErr.httpStatus,
+                  })}
+            </div>
+          </div>
+          <button type="button" className="btn btn-secondary" onClick={onRetryAll}>
+            <RefreshCw size={15} aria-hidden="true" />
+            <span>{MESSAGES_ES_AR.common.retry}</span>
+          </button>
         </div>
       )}
 

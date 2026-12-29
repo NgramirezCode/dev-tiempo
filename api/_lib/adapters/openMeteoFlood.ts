@@ -1,14 +1,14 @@
-import { FLOOD_RISK_THRESHOLDS } from '@shared/constants/risk';
-import { OFFICIAL_URLS, SOURCE_CATALOG } from '@shared/constants/sources';
-import { getTodayIsoDateAr, shiftIsoDate } from '@shared/risk/datetime';
-import type { FluvialInput } from '@shared/risk/floodRisk';
-import { roundCoordinate } from '@shared/risk/geo';
-import { computePercentile } from '@shared/risk/scoring';
-import type { DataAttribution } from '@shared/schemas/common';
-import type { RiverDischargePoint } from '@shared/schemas/flood';
+import { FLOOD_RISK_THRESHOLDS } from '../../../shared/constants/risk.js';
+import { OFFICIAL_URLS, SOURCE_CATALOG } from '../../../shared/constants/sources.js';
+import { getTodayIsoDateAr, shiftIsoDate } from '../../../shared/risk/datetime.js';
+import type { FluvialInput } from '../../../shared/risk/floodRisk.js';
+import { roundCoordinate } from '../../../shared/risk/geo.js';
+import { computePercentile } from '../../../shared/risk/scoring.js';
+import type { DataAttribution } from '../../../shared/schemas/common.js';
+import type { RiverDischargePoint } from '../../../shared/schemas/flood.js';
 import { z } from 'zod';
-import { BffError } from '../errors';
-import { fetchJsonWithResilience } from '../httpClient';
+import { BffError } from '../errors.js';
+import { fetchJsonWithResilience } from '../httpClient.js';
 
 const NullableNumArray = z.array(z.number().nullable()).optional();
 

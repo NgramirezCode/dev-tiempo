@@ -1,12 +1,12 @@
 import { z } from 'zod';
-import { AirQualitySnapshotSchema } from './airQuality';
+import { AirQualitySnapshotSchema } from './airQuality.js';
 import {
   DataAttributionSchema,
   IsoDateSchema,
   IsoTimestampSchema,
   SnapshotStatusSchema,
-} from './common';
-import { LocationItemSchema } from './location';
+} from './common.js';
+import { LocationItemSchema } from './location.js';
 
 export const CurrentWeatherSchema = z.object({
   time: IsoTimestampSchema,

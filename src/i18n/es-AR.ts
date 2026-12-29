@@ -20,6 +20,11 @@ export const MESSAGES_ES_AR = {
     offlineTitle: 'Sin conexión a internet',
     offlineBody: 'Mostrando los últimos datos guardados del {{timestamp}}.',
     offlineEmpty: 'Sin conexión y sin datos guardados para esta ubicación.',
+    serverErrorTitle: 'Servicio temporalmente no disponible',
+    serverErrorBody:
+      'El servidor respondió con un error (HTTP {{status}}) al consultar los datos. Intentá nuevamente en unos instantes.',
+    serverErrorCachedBody:
+      'El servidor respondió con un error (HTTP {{status}}) al actualizar. Mostrando los últimos datos guardados del {{timestamp}}.',
     outsidePbaTitle: 'Ubicación fuera de la Provincia de Buenos Aires',
     outsidePbaBody:
       'El clima y la calidad del aire funcionan normalmente, pero los focos satelitales FIRMS y los umbrales de inundación están calibrados para PBA + Delta del Paraná.',

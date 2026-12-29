@@ -1,17 +1,20 @@
-import { CACHE_POLICIES } from '@shared/constants/cache';
-import { SAN_PEDRO_COORDS } from '@shared/constants/geography';
-import { isInsidePbaBbox, roundCoordsForCache } from '@shared/risk/geo';
-import { evaluateWildfireRisk } from '@shared/risk/wildfireRisk';
-import { WildfireDaysSchema, type DataAttribution } from '@shared/schemas/common';
-import { WildfireSnapshotSchema, type WildfireConfigStatus } from '@shared/schemas/wildfire';
-import { fetchMetNorwayCompact } from '../_lib/adapters/metNorway';
-import { fetchNasaFirmsPbaFeed } from '../_lib/adapters/nasaFirms';
-import { fetchOpenMeteoAirQuality } from '../_lib/adapters/openMeteoAirQuality';
-import { fetchOpenMeteoForecast } from '../_lib/adapters/openMeteoForecast';
-import { readServerEnv, type RawEnvSource } from '../_lib/env';
-import { BffError, createErrorResponse, parseCoordinatesFromRequest } from '../_lib/errors';
-import { createJsonResponse, createOptionsResponse } from '../_lib/headers';
-import { logBffEvent } from '../_lib/logger';
+import { CACHE_POLICIES } from '../../shared/constants/cache.js';
+import { SAN_PEDRO_COORDS } from '../../shared/constants/geography.js';
+import { isInsidePbaBbox, roundCoordsForCache } from '../../shared/risk/geo.js';
+import { evaluateWildfireRisk } from '../../shared/risk/wildfireRisk.js';
+import { WildfireDaysSchema, type DataAttribution } from '../../shared/schemas/common.js';
+import {
+  WildfireSnapshotSchema,
+  type WildfireConfigStatus,
+} from '../../shared/schemas/wildfire.js';
+import { fetchMetNorwayCompact } from '../_lib/adapters/metNorway.js';
+import { fetchNasaFirmsPbaFeed } from '../_lib/adapters/nasaFirms.js';
+import { fetchOpenMeteoAirQuality } from '../_lib/adapters/openMeteoAirQuality.js';
+import { fetchOpenMeteoForecast } from '../_lib/adapters/openMeteoForecast.js';
+import { readServerEnv, type RawEnvSource } from '../_lib/env.js';
+import { BffError, createErrorResponse, parseCoordinatesFromRequest } from '../_lib/errors.js';
+import { createJsonResponse, createOptionsResponse } from '../_lib/headers.js';
+import { logBffEvent } from '../_lib/logger.js';
 
 export async function handleWildfireRequest(
   request: Request,

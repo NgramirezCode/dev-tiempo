@@ -457,3 +457,23 @@ test('Casos borde: zona fuera de PBA con retorno a San Pedro y GPS denegado sin 
   await page.getByRole('button', { name: 'Volver a San Pedro' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toContainText('San Pedro, Buenos Aires');
 });
+
+test('HTTP 500 sin caché local y navegador online muestra error de servidor y NO banner offline', async ({
+  page,
+}) => {
+  await page.route(/\/api\/(weather|flood|wildfire)/, async (route) => {
+    await route.fulfill({
+      status: 500,
+      contentType: 'text/plain; charset=utf-8',
+      body: 'A server error has occurred\nFUNCTION_INVOCATION_FAILED',
+    });
+  });
+
+  await page.goto('/');
+  await expect(page.getByText(/Servicio temporalmente no disponible/)).toBeVisible();
+  await expect(page.getByText(/HTTP 500/).first()).toBeVisible();
+  await expect(page.getByText(/Sin conexión a internet/)).toHaveCount(0);
+  await expect(
+    page.getByText(/Sin conexión y sin datos guardados para esta ubicación/),
+  ).toHaveCount(0);
+});

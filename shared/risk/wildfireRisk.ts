@@ -1,10 +1,10 @@
-import { WILDFIRE_RISK_THRESHOLDS } from '../constants/risk';
-import { LEGAL_DISCLAIMER_ES, WILDFIRE_LIMITATIONS_ES } from '../constants/sources';
-import type { DataAttribution, RiskFactor, SnapshotStatus } from '../schemas/common';
-import type { FireHotspot, WildfireConfigStatus, WildfireSnapshot } from '../schemas/wildfire';
-import { enrichHotspotsWithDistance, hotspotsToGeoJson } from './firmsCsv';
-import { clamp, classifyAirQuality, lerpClamped, scoreToRiskLevel } from './scoring';
-import { formatDistanceKm, formatNumberEsAr, formatPm25 } from './units';
+import { WILDFIRE_RISK_THRESHOLDS } from '../constants/risk.js';
+import { LEGAL_DISCLAIMER_ES, WILDFIRE_LIMITATIONS_ES } from '../constants/sources.js';
+import type { DataAttribution, RiskFactor, SnapshotStatus } from '../schemas/common.js';
+import type { FireHotspot, WildfireConfigStatus, WildfireSnapshot } from '../schemas/wildfire.js';
+import { enrichHotspotsWithDistance, hotspotsToGeoJson } from './firmsCsv.js';
+import { clamp, classifyAirQuality, lerpClamped, scoreToRiskLevel } from './scoring.js';
+import { formatDistanceKm, formatNumberEsAr, formatPm25 } from './units.js';
 
 export interface WildfireWeatherInput {
   temperatureC: number | null;

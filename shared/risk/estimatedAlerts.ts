@@ -1,13 +1,13 @@
-import { ESTIMATED_ALERT_THRESHOLDS } from '../constants/risk';
-import { OFFICIAL_URLS, SOURCE_CATALOG } from '../constants/sources';
-import type { AirQualitySnapshot } from '../schemas/airQuality';
-import type { AlertItem } from '../schemas/alerts';
-import type { DataAttribution, RiskLevel } from '../schemas/common';
-import type { FloodRiskSnapshot } from '../schemas/flood';
-import type { WeatherSnapshot } from '../schemas/weather';
-import type { WildfireSnapshot } from '../schemas/wildfire';
-import { RISK_LEVEL_LABELS_ES, RISK_LEVEL_ORDER } from './scoring';
-import { formatDistanceKm, formatNumberEsAr, formatPm25, formatPrecipitationMm } from './units';
+import { ESTIMATED_ALERT_THRESHOLDS } from '../constants/risk.js';
+import { OFFICIAL_URLS, SOURCE_CATALOG } from '../constants/sources.js';
+import type { AirQualitySnapshot } from '../schemas/airQuality.js';
+import type { AlertItem } from '../schemas/alerts.js';
+import type { DataAttribution, RiskLevel } from '../schemas/common.js';
+import type { FloodRiskSnapshot } from '../schemas/flood.js';
+import type { WeatherSnapshot } from '../schemas/weather.js';
+import type { WildfireSnapshot } from '../schemas/wildfire.js';
+import { RISK_LEVEL_LABELS_ES, RISK_LEVEL_ORDER } from './scoring.js';
+import { formatDistanceKm, formatNumberEsAr, formatPm25, formatPrecipitationMm } from './units.js';
 
 export interface EstimatedAlertsInput {
   locationId: string;

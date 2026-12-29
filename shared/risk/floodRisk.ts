@@ -1,15 +1,15 @@
-import { FLOOD_RISK_THRESHOLDS } from '../constants/risk';
-import { FLOOD_LIMITATIONS_ES, LEGAL_DISCLAIMER_ES } from '../constants/sources';
-import type { DataAttribution, RiskFactor, SnapshotStatus } from '../schemas/common';
+import { FLOOD_RISK_THRESHOLDS } from '../constants/risk.js';
+import { FLOOD_LIMITATIONS_ES, LEGAL_DISCLAIMER_ES } from '../constants/sources.js';
+import type { DataAttribution, RiskFactor, SnapshotStatus } from '../schemas/common.js';
 import type {
   FloodFluvialMetrics,
   FloodPluvialMetrics,
   FloodRiskSnapshot,
   RiverDischargePoint,
-} from '../schemas/flood';
-import type { PrecipitationSummary } from '../schemas/weather';
-import { clamp, lerpClamped, piecewiseLinearScore, scoreToRiskLevel } from './scoring';
-import { formatDischargeM3s, formatNumberEsAr, formatPrecipitationMm } from './units';
+} from '../schemas/flood.js';
+import type { PrecipitationSummary } from '../schemas/weather.js';
+import { clamp, lerpClamped, piecewiseLinearScore, scoreToRiskLevel } from './scoring.js';
+import { formatDischargeM3s, formatNumberEsAr, formatPrecipitationMm } from './units.js';
 
 export interface PluvialEvaluationResult {
   subIndex: number | null;

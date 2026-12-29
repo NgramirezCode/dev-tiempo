@@ -4,8 +4,8 @@ import {
   IsoTimestampSchema,
   RiskLevelSchema,
   SnapshotStatusSchema,
-} from './common';
-import { LocationItemSchema } from './location';
+} from './common.js';
+import { LocationItemSchema } from './location.js';
 
 export const AirQualityHourlyPointSchema = z.object({
   time: IsoTimestampSchema,

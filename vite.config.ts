@@ -258,7 +258,7 @@ export default defineConfig(({ mode }) => {
           // Excluir chunks diferidos de MapLibre del precaché inicial (en modo offline se muestra la tabla accesible)
           globIgnores: ['**/maplibre-*.js', '**/maplibre-*.css'],
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api(?:\/|$)/, /^\/_logs(?:\/|$)/, /^\/_vercel(?:\/|$)/],
           cleanupOutdatedCaches: true,
           runtimeCaching: [
             {

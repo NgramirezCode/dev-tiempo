@@ -1,10 +1,10 @@
-import { CACHE_POLICIES } from '@shared/constants/cache';
-import { WildfireDaysSchema } from '@shared/schemas/common';
-import { fetchNasaFirmsPbaFeed } from '../_lib/adapters/nasaFirms';
-import { readServerEnv, type RawEnvSource } from '../_lib/env';
-import { BffError, createErrorResponse } from '../_lib/errors';
-import { createJsonResponse, createOptionsResponse } from '../_lib/headers';
-import { logBffEvent } from '../_lib/logger';
+import { CACHE_POLICIES } from '../../shared/constants/cache.js';
+import { WildfireDaysSchema } from '../../shared/schemas/common.js';
+import { fetchNasaFirmsPbaFeed } from '../_lib/adapters/nasaFirms.js';
+import { readServerEnv, type RawEnvSource } from '../_lib/env.js';
+import { BffError, createErrorResponse } from '../_lib/errors.js';
+import { createJsonResponse, createOptionsResponse } from '../_lib/headers.js';
+import { logBffEvent } from '../_lib/logger.js';
 
 export async function handleWildfireHotspotsRequest(
   request: Request,

@@ -1,10 +1,10 @@
-import { CACHE_POLICIES } from '@shared/constants/cache';
-import { GeocodeQuerySchema } from '@shared/schemas/common';
-import { fetchOpenMeteoGeocode } from '../_lib/adapters/openMeteoGeocode';
-import { readServerEnv, type RawEnvSource } from '../_lib/env';
-import { BffError, createErrorResponse } from '../_lib/errors';
-import { createJsonResponse, createOptionsResponse } from '../_lib/headers';
-import { logBffEvent } from '../_lib/logger';
+import { CACHE_POLICIES } from '../../shared/constants/cache.js';
+import { GeocodeQuerySchema } from '../../shared/schemas/common.js';
+import { fetchOpenMeteoGeocode } from '../_lib/adapters/openMeteoGeocode.js';
+import { readServerEnv, type RawEnvSource } from '../_lib/env.js';
+import { BffError, createErrorResponse } from '../_lib/errors.js';
+import { createJsonResponse, createOptionsResponse } from '../_lib/headers.js';
+import { logBffEvent } from '../_lib/logger.js';
 
 export async function handleGeocodeRequest(
   request: Request,

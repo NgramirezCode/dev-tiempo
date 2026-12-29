@@ -65,7 +65,7 @@ export default tseslint.config(
       ],
     },
   },
-  // Frontera estricta de capas (AGENTS.md §3): api/ nunca importa de src/
+  // Frontera estricta de capas (AGENTS.md §3): api/ nunca importa de src/ ni usa aliases TS sin resolver en Node ESM
   {
     files: ['api/**/*.ts'],
     rules: {
@@ -77,12 +77,22 @@ export default tseslint.config(
               group: ['../src/*', '../../src/*', '../../../src/*', '@/*'],
               message: 'Frontera estricta: api/ nunca puede importar código cliente desde src/.',
             },
+            {
+              group: ['@shared', '@shared/*'],
+              message:
+                'Node.js ESM en Vercel no resuelve aliases @shared/*; usar rutas relativas explícitas con extensión .js.',
+            },
+            {
+              regex: '^\\.\\.?/(?!.*\\.js$).*$',
+              message:
+                'Todo import relativo en api/ debe incluir extensión .js explícita (o /index.js) para Node.js ESM.',
+            },
           ],
         },
       ],
     },
   },
-  // Frontera estricta de capas (AGENTS.md §3): shared/ es isomórfico puro
+  // Frontera estricta de capas (AGENTS.md §3): shared/ es isomórfico puro compatible con Node ESM
   {
     files: ['shared/**/*.ts'],
     rules: {
@@ -93,6 +103,16 @@ export default tseslint.config(
             {
               group: ['../src/*', '../../src/*', '../api/*', '../../api/*', '@/*', 'api/*'],
               message: 'Frontera estricta: shared/ no puede importar de src/ ni api/.',
+            },
+            {
+              group: ['@shared', '@shared/*'],
+              message:
+                'Node.js ESM no resuelve aliases @shared/*; usar rutas relativas explícitas con extensión .js.',
+            },
+            {
+              regex: '^\\.\\.?/(?!.*\\.js$).*$',
+              message:
+                'Todo import relativo en shared/ debe incluir extensión .js explícita (o /index.js) para Node.js ESM.',
             },
           ],
         },

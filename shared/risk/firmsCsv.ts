@@ -2,9 +2,9 @@ import type {
   FireConfidence,
   FireHotspot,
   FireHotspotFeatureCollection,
-} from '../schemas/wildfire';
-import { parseFirmsUtcTimestamp } from './datetime';
-import { bearingDegrees, haversineDistanceKm, roundCoordinate } from './geo';
+} from '../schemas/wildfire.js';
+import { parseFirmsUtcTimestamp } from './datetime.js';
+import { bearingDegrees, haversineDistanceKm, roundCoordinate } from './geo.js';
 
 function normalizeSatelliteName(raw: string): string {
   const token = raw.trim().toUpperCase();

@@ -1,5 +1,5 @@
-import { readServerEnv, type RawEnvSource } from '../_lib/env';
-import { createJsonResponse, createOptionsResponse } from '../_lib/headers';
+import { readServerEnv, type RawEnvSource } from '../_lib/env.js';
+import { createJsonResponse, createOptionsResponse } from '../_lib/headers.js';
 
 export async function handleHealthRequest(
   request: Request,

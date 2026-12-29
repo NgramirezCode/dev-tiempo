@@ -2,8 +2,8 @@ import {
   DEFAULT_UPSTREAM_TIMEOUT_MS,
   INITIAL_RETRY_BACKOFF_MS,
   MAX_UPSTREAM_RETRIES,
-} from '@shared/constants/cache';
-import { BffError } from './errors';
+} from '../../shared/constants/cache.js';
+import { BffError } from './errors.js';
 
 export interface FetchResilienceOptions {
   timeoutMs?: number;

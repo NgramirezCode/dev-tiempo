@@ -1,14 +1,18 @@
-import { PBA_BBOX_CSV } from '@shared/constants/geography';
-import { OFFICIAL_URLS, SOURCE_CATALOG } from '@shared/constants/sources';
-import { deduplicateHotspots, hotspotsToGeoJson, parseFirmsCsv } from '@shared/risk/firmsCsv';
+import { PBA_BBOX_CSV } from '../../../shared/constants/geography.js';
+import { OFFICIAL_URLS, SOURCE_CATALOG } from '../../../shared/constants/sources.js';
+import {
+  deduplicateHotspots,
+  hotspotsToGeoJson,
+  parseFirmsCsv,
+} from '../../../shared/risk/firmsCsv.js';
 import {
   WildfireHotspotsFeedSchema,
   type FireHotspot,
   type WildfireHotspotsFeed,
-} from '@shared/schemas/wildfire';
-import type { ServerEnv } from '../env';
-import { BffError } from '../errors';
-import { fetchTextWithResilience } from '../httpClient';
+} from '../../../shared/schemas/wildfire.js';
+import type { ServerEnv } from '../env.js';
+import { BffError } from '../errors.js';
+import { fetchTextWithResilience } from '../httpClient.js';
 
 export async function fetchNasaFirmsPbaFeed(
   days: number,

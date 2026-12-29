@@ -69,41 +69,69 @@ async function fetchValidated<TSchema extends z.ZodTypeAny>(
   }
 
   let json: unknown;
+  let jsonParsed = false;
   try {
     json = await response.json();
+    jsonParsed = true;
   } catch {
+    jsonParsed = false;
+  }
+
+  if (!response.ok) {
+    if (jsonParsed) {
+      const parsedErr = TypedApiErrorSchema.safeParse(json);
+      if (parsedErr.success) {
+        const apiErr: TypedApiError['error'] = parsedErr.data.error;
+        throw new ClientApiError({
+          code: apiErr.code,
+          message: apiErr.message,
+          userMessage: apiErr.userMessage,
+          httpStatus: apiErr.httpStatus,
+          retryable: apiErr.retryable,
+          retryAfterSeconds: apiErr.retryAfterSeconds ?? null,
+          isNetworkError: false,
+        });
+      }
+    }
+
+    const isRateLimit = response.status === 429;
+    const isServerError = response.status >= 500;
+    const rawRetryAfter = response.headers.get('retry-after');
+    const parsedRetryAfter = rawRetryAfter !== null ? Number(rawRetryAfter) : Number.NaN;
+    const retryAfterSeconds =
+      isRateLimit && Number.isFinite(parsedRetryAfter) && parsedRetryAfter > 0
+        ? Math.ceil(parsedRetryAfter)
+        : null;
+
+    throw new ClientApiError({
+      code: isRateLimit
+        ? 'RATE_LIMITED'
+        : isServerError
+          ? 'INTERNAL_ERROR'
+          : 'UPSTREAM_UNAVAILABLE',
+      message: jsonParsed
+        ? `HTTP ${response.status}`
+        : `Non-JSON error response (HTTP ${response.status})`,
+      userMessage: isRateLimit
+        ? 'Se alcanzó el límite temporal de consultas. Reintentá en unos minutos.'
+        : isServerError
+          ? `El servidor no está disponible temporalmente (HTTP ${response.status}). Intentá nuevamente en unos instantes.`
+          : 'No pudimos obtener estos datos en este momento.',
+      httpStatus: response.status,
+      retryable: isServerError || isRateLimit,
+      retryAfterSeconds,
+      isNetworkError: false,
+    });
+  }
+
+  if (!jsonParsed) {
     throw new ClientApiError({
       code: 'UPSTREAM_INVALID_PAYLOAD',
       message: `Non-JSON response (HTTP ${response.status})`,
       userMessage: 'El servidor respondió con un formato inesperado.',
       httpStatus: response.status,
-      retryable: response.status >= 500,
-    });
-  }
-
-  if (!response.ok) {
-    const parsedErr = TypedApiErrorSchema.safeParse(json);
-    if (parsedErr.success) {
-      const apiErr: TypedApiError['error'] = parsedErr.data.error;
-      throw new ClientApiError({
-        code: apiErr.code,
-        message: apiErr.message,
-        userMessage: apiErr.userMessage,
-        httpStatus: apiErr.httpStatus,
-        retryable: apiErr.retryable,
-        retryAfterSeconds: apiErr.retryAfterSeconds ?? null,
-      });
-    }
-
-    const isRateLimit = response.status === 429;
-    throw new ClientApiError({
-      code: isRateLimit ? 'RATE_LIMITED' : 'UPSTREAM_UNAVAILABLE',
-      message: `HTTP ${response.status}`,
-      userMessage: isRateLimit
-        ? 'Se alcanzó el límite temporal de consultas. Reintentá en unos minutos.'
-        : 'No pudimos obtener estos datos en este momento.',
-      httpStatus: response.status,
-      retryable: response.status >= 500 || isRateLimit,
+      retryable: false,
+      isNetworkError: false,
     });
   }
 
@@ -115,6 +143,7 @@ async function fetchValidated<TSchema extends z.ZodTypeAny>(
       userMessage: 'Los datos recibidos no coinciden con el contrato esperado.',
       httpStatus: 502,
       retryable: true,
+      isNetworkError: false,
     });
   }
 

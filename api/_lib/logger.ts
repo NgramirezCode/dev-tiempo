@@ -1,4 +1,4 @@
-import { maskSecret } from './env';
+import { maskSecret } from './env.js';
 
 export interface BffLogEvent {
   route: string;

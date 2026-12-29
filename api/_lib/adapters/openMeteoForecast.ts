@@ -1,19 +1,19 @@
-import { DEFAULT_TIMEZONE } from '@shared/constants/geography';
-import { WILDFIRE_RISK_THRESHOLDS } from '@shared/constants/risk';
-import { OFFICIAL_URLS, SOURCE_CATALOG } from '@shared/constants/sources';
-import { describeWmoCode } from '@shared/constants/wmo';
-import { normalizeOpenMeteoLocalTimestamp } from '@shared/risk/datetime';
-import { isInsidePbaBbox, roundCoordinate } from '@shared/risk/geo';
+import { DEFAULT_TIMEZONE } from '../../../shared/constants/geography.js';
+import { WILDFIRE_RISK_THRESHOLDS } from '../../../shared/constants/risk.js';
+import { OFFICIAL_URLS, SOURCE_CATALOG } from '../../../shared/constants/sources.js';
+import { describeWmoCode } from '../../../shared/constants/wmo.js';
+import { normalizeOpenMeteoLocalTimestamp } from '../../../shared/risk/datetime.js';
+import { isInsidePbaBbox, roundCoordinate } from '../../../shared/risk/geo.js';
 import {
   WeatherSnapshotSchema,
   type DailyWeatherPoint,
   type HourlyWeatherPoint,
   type PrecipitationSummary,
   type WeatherSnapshot,
-} from '@shared/schemas/weather';
+} from '../../../shared/schemas/weather.js';
 import { z } from 'zod';
-import { BffError } from '../errors';
-import { fetchJsonWithResilience } from '../httpClient';
+import { BffError } from '../errors.js';
+import { fetchJsonWithResilience } from '../httpClient.js';
 
 const NullableNumArray = z.array(z.number().nullable()).optional();
 

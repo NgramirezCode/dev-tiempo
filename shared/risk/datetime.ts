@@ -1,4 +1,8 @@
-import { DEFAULT_LOCALE, DEFAULT_TIMEZONE, DEFAULT_TIMEZONE_LABEL } from '../constants/geography';
+import {
+  DEFAULT_LOCALE,
+  DEFAULT_TIMEZONE,
+  DEFAULT_TIMEZONE_LABEL,
+} from '../constants/geography.js';
 
 const DATE_PARTS_FORMATTER_CACHE = new Map<string, Intl.DateTimeFormat>();
 const WEEKDAY_UTC_FORMATTER = new Intl.DateTimeFormat(DEFAULT_LOCALE, {

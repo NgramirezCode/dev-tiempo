@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { DEFAULT_LOCATION_DATA } from '../constants/geography';
-import { AirQualitySnapshotSchema } from './airQuality';
-import { IsoTimestampSchema } from './common';
-import { FloodRiskSnapshotSchema } from './flood';
-import { WeatherSnapshotSchema } from './weather';
-import { WildfireSnapshotSchema } from './wildfire';
+import { DEFAULT_LOCATION_DATA } from '../constants/geography.js';
+import { AirQualitySnapshotSchema } from './airQuality.js';
+import { IsoTimestampSchema } from './common.js';
+import { FloodRiskSnapshotSchema } from './flood.js';
+import { WeatherSnapshotSchema } from './weather.js';
+import { WildfireSnapshotSchema } from './wildfire.js';
 
 export const ThemePreferenceSchema = z.enum(['system', 'light', 'dark']);
 export type ThemePreference = z.infer<typeof ThemePreferenceSchema>;

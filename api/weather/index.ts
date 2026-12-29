@@ -1,12 +1,12 @@
-import { CACHE_POLICIES } from '@shared/constants/cache';
-import { WeatherSnapshotSchema } from '@shared/schemas/weather';
-import { fetchMetNorwayCompact } from '../_lib/adapters/metNorway';
-import { fetchOpenMeteoAirQuality } from '../_lib/adapters/openMeteoAirQuality';
-import { fetchOpenMeteoForecast } from '../_lib/adapters/openMeteoForecast';
-import { readServerEnv, type RawEnvSource } from '../_lib/env';
-import { BffError, createErrorResponse, parseCoordinatesFromRequest } from '../_lib/errors';
-import { createJsonResponse, createOptionsResponse } from '../_lib/headers';
-import { logBffEvent } from '../_lib/logger';
+import { CACHE_POLICIES } from '../../shared/constants/cache.js';
+import { WeatherSnapshotSchema } from '../../shared/schemas/weather.js';
+import { fetchMetNorwayCompact } from '../_lib/adapters/metNorway.js';
+import { fetchOpenMeteoAirQuality } from '../_lib/adapters/openMeteoAirQuality.js';
+import { fetchOpenMeteoForecast } from '../_lib/adapters/openMeteoForecast.js';
+import { readServerEnv, type RawEnvSource } from '../_lib/env.js';
+import { BffError, createErrorResponse, parseCoordinatesFromRequest } from '../_lib/errors.js';
+import { createJsonResponse, createOptionsResponse } from '../_lib/headers.js';
+import { logBffEvent } from '../_lib/logger.js';
 
 export async function handleWeatherRequest(
   request: Request,
