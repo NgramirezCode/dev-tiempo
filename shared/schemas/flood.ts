@@ -7,6 +7,11 @@ import {
   RiskLevelSchema,
   SnapshotStatusSchema,
 } from './common.js';
+import {
+  HydrologyStationSnapshotSchema,
+  SudestadaMetricsSchema,
+  TopographicZoneRiskSchema,
+} from './hydrology.js';
 import { LocationItemSchema } from './location.js';
 
 export const RiverDischargePointSchema = z.object({
@@ -44,15 +49,34 @@ export const FloodFluvialMetricsSchema = z.object({
 
 export type FloodFluvialMetrics = z.infer<typeof FloodFluvialMetricsSchema>;
 
+export const FloodHydrologySourceSchema = z.enum([
+  'ina_real_gauge',
+  'glofas_fallback',
+  'pluvial_only',
+]);
+export type FloodHydrologySource = z.infer<typeof FloodHydrologySourceSchema>;
+
 export const FloodRiskSnapshotSchema = z.object({
   location: LocationItemSchema.pick({ latitude: true, longitude: true, isInPba: true }),
   level: RiskLevelSchema,
   score: z.number().min(0).max(100),
   pluvialSubIndex: z.number().min(0).max(100).nullable(),
   fluvialSubIndex: z.number().min(0).max(100).nullable(),
+  gaugeSubIndex: z.number().min(0).max(100).nullable().optional(),
+  hydrologySource: FloodHydrologySourceSchema.optional(),
   fluvialApplicable: z.boolean(),
   pluvialMetrics: FloodPluvialMetricsSchema,
   fluvialMetrics: FloodFluvialMetricsSchema,
+  primaryStation: HydrologyStationSnapshotSchema.nullable().optional(),
+  corridorStations: z.array(HydrologyStationSnapshotSchema).optional(),
+  sudestadaMetrics: SudestadaMetricsSchema.nullable().optional(),
+  topographicZones: z.array(TopographicZoneRiskSchema).optional(),
+  officialLinks: z
+    .object({
+      ina: z.string().url(),
+      pna: z.string().url(),
+    })
+    .optional(),
   dischargeSeries: z.array(RiverDischargePointSchema).max(21),
   factors: z.array(RiskFactorSchema),
   limitations: z.array(z.string()),

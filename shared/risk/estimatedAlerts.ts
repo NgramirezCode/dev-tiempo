@@ -7,7 +7,13 @@ import type { FloodRiskSnapshot } from '../schemas/flood.js';
 import type { WeatherSnapshot } from '../schemas/weather.js';
 import type { WildfireSnapshot } from '../schemas/wildfire.js';
 import { RISK_LEVEL_LABELS_ES, RISK_LEVEL_ORDER } from './scoring.js';
-import { formatDistanceKm, formatNumberEsAr, formatPm25, formatPrecipitationMm } from './units.js';
+import {
+  formatDistanceKm,
+  formatHeightM,
+  formatNumberEsAr,
+  formatPm25,
+  formatPrecipitationMm,
+} from './units.js';
 
 export interface EstimatedAlertsInput {
   locationId: string;
@@ -231,20 +237,37 @@ export function generateEstimatedAlerts(input: EstimatedAlertsInput): AlertItem[
   // 5. Riesgo de inundación Alto / Muy Alto
   if (input.flood && (input.flood.level === 'high' || input.flood.level === 'very_high')) {
     const levelLabel = RISK_LEVEL_LABELS_ES[input.flood.level];
+    const station = input.flood.primaryStation ?? null;
+    const bluffZone = input.flood.topographicZones?.find((z) => z.zone === 'bluff_urban');
+    const sudestadaActive = input.flood.sudestadaMetrics?.active === true;
+
+    const summary = station
+      ? `Puntaje ${input.flood.score}/100 · Puerto ${station.name}: ${formatHeightM(station.heightM)}${
+          station.alertLevelM !== null ? ` (alerta ${formatHeightM(station.alertLevelM)})` : ''
+        }${sudestadaActive ? ' + viento SE/S (sudestada)' : ''}.${
+          bluffZone
+            ? ` Casco urbano (barranca): ${RISK_LEVEL_LABELS_ES[bluffZone.level]}; impacto principal en costanera e islas.`
+            : ''
+        }`
+      : `Puntaje determinístico ${input.flood.score}/100 combinando lluvias acumuladas y caudal fluvial GloFAS.`;
+
     alerts.push({
       id: `est-flood-${input.locationId}`,
       domain: 'flood',
       severity: input.flood.level,
       kind: 'estimated_advisory',
-      title: `Riesgo ${levelLabel.toLowerCase()} estimado de inundación`,
-      summary: `Puntaje determinístico ${input.flood.score}/100 combinando lluvias acumuladas y caudal fluvial GloFAS.`,
+      title:
+        station && bluffZone && bluffZone.level === 'low'
+          ? `Riesgo ${levelLabel.toLowerCase()} estimado en zona ribereña e islas`
+          : `Riesgo ${levelLabel.toLowerCase()} estimado de inundación`,
+      summary,
       recommendations: [
-        'Evitar circular por sectores ribereños, bajos inundables y caminos rurales anegados.',
-        'Consultar altura oficial del río en Prefectura Naval / INA y avisos de Defensa Civil.',
+        'Evitar circular por sectores ribereños, costanera baja, muelle, islas y caminos rurales anegados.',
+        'Consultar altura oficial vigente en Prefectura Naval Argentina (PNA) e INA SIyAH y avisos de Defensa Civil.',
       ],
       triggeredBy:
         input.flood.factors.length > 0
-          ? input.flood.factors.slice(0, 3).map((f) => `${f.label}: ${f.valueFormatted}`)
+          ? input.flood.factors.slice(0, 4).map((f) => `${f.label}: ${f.valueFormatted}`)
           : [`Nivel de riesgo de inundación: ${levelLabel}`],
       effectiveFrom: input.flood.generatedAt,
       effectiveUntil: null,

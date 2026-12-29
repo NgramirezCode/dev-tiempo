@@ -13,6 +13,10 @@ export const OFFICIAL_URLS = {
   nasaFirmsMapKeyDocs: 'https://firms.modaps.eosdis.nasa.gov/api/map_key/',
   openFreeMapStyleLight: 'https://tiles.openfreemap.org/styles/liberty',
   openFreeMapStyleDark: 'https://tiles.openfreemap.org/styles/dark',
+  inaPortal: 'https://alerta.ina.gob.ar/' as const,
+  inaWfsOws: 'https://alerta.ina.gob.ar/geoserver/ows',
+  inaA5SeriesBase: 'https://alerta.ina.gob.ar/a5/obs/puntual/series',
+  pnaAlturas: 'https://contenidosweb.prefecturanaval.gob.ar/alturas/' as const,
 } as const;
 
 export const DEFAULT_FIRMS_SOURCES = ['VIIRS_SNPP_NRT', 'VIIRS_NOAA20_NRT'] as const;
@@ -31,8 +35,9 @@ export const EMERGENCY_NUMBERS_ES =
   'Emergencias: 100 Bomberos · 103 Defensa Civil · 106 Prefectura Naval';
 
 export const FLOOD_LIMITATIONS_ES: readonly string[] = [
-  'GloFAS v4 (resolución 5 km) modela caudales diarios de ríos principales (como el Paraná), pero no modela desagües pluviales urbanos, zanjas, arroyos menores ni sudestadas costeras.',
-  'No informa la altura hidrométrica oficial en metros del puerto de San Pedro (dato oficial del INA / Prefectura).',
+  'Las alturas en metros provienen de INA SIyAH (red Prefectura Naval Argentina cada 3–12 h y estaciones telemétricas horarias SAT2); verificá siempre el último parte oficial en PNA e INA.',
+  'GloFAS v4 (resolución 5 km) modela caudales diarios de cuenca y actúa como tendencia/respaldo, pero no modela desagües pluviales urbanos, zanjas ni microtopografía de barranca.',
+  'El impacto fluvial varía según la cota local: el casco urbano de San Pedro sobre barranca (~29 m) responde a lluvia local, mientras que costanera, puerto, Riacho San Pedro e islas del Delta (0–3 m) dependen de la altura del río y la sudestada.',
   'Las tormentas convectivas de verano en PBA pueden concentrar lluvias locales superiores al promedio de la grilla global (~9–11 km) de Open-Meteo.',
 ];
 
@@ -79,6 +84,14 @@ export const SOURCE_CATALOG = {
     sourceUrl: 'https://open-meteo.com/en/docs/flood-api',
     attributionTextEs:
       'Caudales fluviales por Open-Meteo / Copernicus Emergency Management Service (GloFAS v4, CC BY 4.0)',
+  },
+  'ina-siyah': {
+    sourceName: 'INA SIyAH (Red PNA / SAT2)',
+    license: 'Datos públicos INA/PNA (sin SLA)',
+    licenseUrl: 'https://www.ina.gob.ar/alerta/',
+    sourceUrl: 'https://alerta.ina.gob.ar/',
+    attributionTextEs:
+      'Alturas hidrométricas provistas por el Instituto Nacional del Agua (INA SIyAH) sobre escalas de Prefectura Naval Argentina y estaciones telemétricas SAT2.',
   },
   'nasa-firms-viirs': {
     sourceName: 'NASA FIRMS (VIIRS NRT)',

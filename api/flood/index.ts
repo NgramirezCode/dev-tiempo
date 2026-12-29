@@ -2,6 +2,7 @@ import { CACHE_POLICIES } from '../../shared/constants/cache.js';
 import { evaluateFloodRisk } from '../../shared/risk/floodRisk.js';
 import type { DataAttribution } from '../../shared/schemas/common.js';
 import { FloodRiskSnapshotSchema } from '../../shared/schemas/flood.js';
+import { fetchInaHydrologyCorridor } from '../_lib/adapters/inaHydrology.js';
 import { fetchOpenMeteoFlood } from '../_lib/adapters/openMeteoFlood.js';
 import { fetchOpenMeteoForecast } from '../_lib/adapters/openMeteoForecast.js';
 import { readServerEnv, type RawEnvSource } from '../_lib/env.js';
@@ -20,7 +21,10 @@ export async function handleFloodRequest(
   try {
     const coords = parseCoordinatesFromRequest(request);
 
-    const [floodOutcome, forecastOutcome] = await Promise.allSettled([
+    const [inaOutcome, floodOutcome, forecastOutcome] = await Promise.allSettled([
+      fetchInaHydrologyCorridor(coords.latitude, coords.longitude, env, {
+        fetchImpl,
+      }),
       fetchOpenMeteoFlood(coords.latitude, coords.longitude, {
         timeoutMs: env.upstreamTimeoutMs,
         fetchImpl,
@@ -31,10 +35,14 @@ export async function handleFloodRequest(
       }),
     ]);
 
+    const inaResult = inaOutcome.status === 'fulfilled' ? inaOutcome.value : null;
     const floodData = floodOutcome.status === 'fulfilled' ? floodOutcome.value : null;
     const forecastData = forecastOutcome.status === 'fulfilled' ? forecastOutcome.value : null;
 
-    if (!floodData && !forecastData) {
+    const hasInaStations = Boolean(inaResult && inaResult.feed.stations.length > 0);
+    const hasPrimaryGauge = Boolean(inaResult?.primaryStation && !inaResult.primaryStation.isStale);
+
+    if (!hasPrimaryGauge && !floodData && !forecastData) {
       const primaryErr =
         floodOutcome.status === 'rejected'
           ? floodOutcome.reason
@@ -42,8 +50,9 @@ export async function handleFloodRequest(
             ? forecastOutcome.reason
             : new BffError({
                 code: 'UPSTREAM_UNAVAILABLE',
-                message: 'Both flood and precipitation sources failed',
-                userMessage: 'No se pudieron consultar los datos de lluvia ni de caudal fluvial.',
+                message: 'All hydrology and precipitation sources failed',
+                userMessage:
+                  'No se pudieron consultar los datos de lluvia, altura del río ni caudal.',
                 httpStatus: 503,
                 retryable: true,
               });
@@ -51,6 +60,7 @@ export async function handleFloodRequest(
     }
 
     const attributions: DataAttribution[] = [];
+    if (hasInaStations && inaResult) attributions.push(inaResult.feed.attribution);
     if (floodData) attributions.push(floodData.attribution);
     if (forecastData) attributions.push(forecastData.attribution);
 
@@ -61,23 +71,40 @@ export async function handleFloodRequest(
         fluvialMetrics: floodData?.fluvialMetrics ?? null,
         fluvialUnavailableReason: floodData
           ? null
-          : 'No pudimos consultar el caudal fluvial (GloFAS) en este momento; el nivel refleja solo lluvias acumuladas.',
+          : 'No pudimos consultar el caudal fluvial (GloFAS) en este momento; el nivel refleja las fuentes disponibles.',
         dischargeSeries: floodData?.dischargeSeries ?? [],
+        primaryStation: inaResult?.primaryStation ?? null,
+        corridorStations: inaResult?.feed.stations ?? [],
+        hourlyWeather: forecastData?.hourly ?? [],
+        currentWeather: forecastData?.current ?? null,
         attributions,
       }),
     );
 
+    const upstreamLabel =
+      snapshot.hydrologySource === 'ina_real_gauge'
+        ? 'ina-siyah'
+        : floodData
+          ? 'open-meteo-flood'
+          : 'open-meteo-forecast';
+
     logBffEvent({
       route: '/api/flood',
       status: 200,
-      upstream: floodData ? 'open-meteo-flood' : 'open-meteo-forecast',
+      upstream: upstreamLabel,
       latencyMs: Date.now() - startedAt,
-      isFallback: !floodData,
+      isFallback: !floodData || (!hasInaStations && env.hydrologyInaEnabled),
     });
+
+    const cachePolicy = hasInaStations
+      ? CACHE_POLICIES.hydrology
+      : floodData
+        ? CACHE_POLICIES.flood
+        : CACHE_POLICIES.weather;
 
     return createJsonResponse(request, snapshot, {
       status: 200,
-      cachePolicy: floodData ? CACHE_POLICIES.flood : CACHE_POLICIES.weather,
+      cachePolicy,
       env,
     });
   } catch (err) {

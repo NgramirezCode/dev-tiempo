@@ -19,6 +19,10 @@ export const CACHE_POLICIES = {
     sMaxAgeSeconds: 10800, // 3 horas
     staleWhileRevalidateSeconds: 43200, // 12 horas
   },
+  hydrology: {
+    sMaxAgeSeconds: 1800, // 30 minutos (consumo ético INA <= 2 req/h)
+    staleWhileRevalidateSeconds: 7200, // 2 horas respaldo SWR
+  },
   wildfire: {
     sMaxAgeSeconds: 1200, // 20 minutos
     staleWhileRevalidateSeconds: 7200, // 2 horas
@@ -34,6 +38,7 @@ export const MET_NORWAY_MAX_DECIMALS = 4;
 
 /** Timeout por defecto para solicitudes HTTP upstream desde el BFF (en ms). */
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 6000;
+export const DEFAULT_INA_TIMEOUT_MS = 4500;
 export const MAX_UPSTREAM_RETRIES = 2;
 export const INITIAL_RETRY_BACKOFF_MS = 350;
 

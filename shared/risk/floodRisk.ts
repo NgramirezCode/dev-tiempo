@@ -1,15 +1,34 @@
+import { HYDROLOGY_V2_THRESHOLDS, PARANA_CORRIDOR_STATIONS } from '../constants/hydrology.js';
 import { FLOOD_RISK_THRESHOLDS } from '../constants/risk.js';
-import { FLOOD_LIMITATIONS_ES, LEGAL_DISCLAIMER_ES } from '../constants/sources.js';
+import { FLOOD_LIMITATIONS_ES, LEGAL_DISCLAIMER_ES, OFFICIAL_URLS } from '../constants/sources.js';
 import type { DataAttribution, RiskFactor, SnapshotStatus } from '../schemas/common.js';
 import type {
   FloodFluvialMetrics,
+  FloodHydrologySource,
   FloodPluvialMetrics,
   FloodRiskSnapshot,
   RiverDischargePoint,
 } from '../schemas/flood.js';
-import type { PrecipitationSummary } from '../schemas/weather.js';
+import type {
+  HydrologyStationSnapshot,
+  SudestadaMetrics,
+  TopographicZoneRisk,
+} from '../schemas/hydrology.js';
+import type {
+  CurrentWeather,
+  HourlyWeatherPoint,
+  PrecipitationSummary,
+} from '../schemas/weather.js';
+import { haversineDistanceKm } from './geo.js';
 import { clamp, lerpClamped, piecewiseLinearScore, scoreToRiskLevel } from './scoring.js';
-import { formatDischargeM3s, formatNumberEsAr, formatPrecipitationMm } from './units.js';
+import {
+  formatDischargeM3s,
+  formatHeightM,
+  formatNumberEsAr,
+  formatPrecipitationMm,
+  formatSignedDeltaM,
+  formatWindDirectionCardinal,
+} from './units.js';
 
 export interface PluvialEvaluationResult {
   subIndex: number | null;
@@ -27,6 +46,12 @@ export interface FluvialEvaluationResult {
   factors: RiskFactor[];
 }
 
+export interface GaugeEvaluationResult {
+  applicable: boolean;
+  subIndex: number | null;
+  factors: RiskFactor[];
+}
+
 export interface FloodRiskEvaluationInput {
   location: {
     latitude: number;
@@ -37,8 +62,166 @@ export interface FloodRiskEvaluationInput {
   fluvialMetrics?: FluvialInput | null;
   fluvialUnavailableReason?: string | null;
   dischargeSeries?: RiverDischargePoint[];
+  primaryStation?: HydrologyStationSnapshot | null;
+  corridorStations?: readonly HydrologyStationSnapshot[];
+  hourlyWeather?: readonly HourlyWeatherPoint[];
+  currentWeather?: Pick<
+    CurrentWeather,
+    'windSpeedKmh' | 'windGustsKmh' | 'windDirectionDeg'
+  > | null;
   attributions: DataAttribution[];
   generatedAt?: string;
+}
+
+const TIGRE_DELTA_REF = { latitude: -34.426, longitude: -58.5796 } as const;
+const SUDESTADA_MAX_EXPOSURE_KM = 45;
+
+function isLocationSudestadaExposed(lat: number, lon: number): boolean {
+  for (const station of PARANA_CORRIDOR_STATIONS) {
+    if (!station.sudestadaSensitive) continue;
+    if (
+      haversineDistanceKm(lat, lon, station.latitude, station.longitude) <=
+      SUDESTADA_MAX_EXPOSURE_KM
+    ) {
+      return true;
+    }
+  }
+  return (
+    haversineDistanceKm(lat, lon, TIGRE_DELTA_REF.latitude, TIGRE_DELTA_REF.longitude) <=
+    SUDESTADA_MAX_EXPOSURE_KM
+  );
+}
+
+/**
+ * Evalúa el riesgo de represamiento por sudestada (viento sostenido del sector ESE–S 110°–195°)
+ * en las próximas 24 h para localidades ribereñas del Paraná Inferior y Delta (ADR-007).
+ */
+export function evaluateSudestadaRisk(
+  location: { latitude: number; longitude: number },
+  hourlyWeather?: readonly HourlyWeatherPoint[],
+  currentWeather?: Pick<
+    CurrentWeather,
+    'windSpeedKmh' | 'windGustsKmh' | 'windDirectionDeg'
+  > | null,
+  primaryStation?: HydrologyStationSnapshot | null,
+  glofasRatioToMedian?: number | null,
+): SudestadaMetrics {
+  const empty: SudestadaMetrics = {
+    active: false,
+    severity: 'none',
+    sustainedSeWindKmh: null,
+    maxSeGustKmh: null,
+    durationHoursNext24h: 0,
+    dominantDirectionDeg: null,
+    bonusPoints: 0,
+  };
+
+  if (!isLocationSudestadaExposed(location.latitude, location.longitude)) {
+    return empty;
+  }
+
+  const next24 = (hourlyWeather ?? []).slice(0, 24);
+  const samples: { wind: number; gust: number; dir: number }[] = [];
+
+  for (const h of next24) {
+    if (h.windDirectionDeg === null || h.windDirectionDeg === undefined) continue;
+    samples.push({
+      wind: h.windSpeedKmh ?? 0,
+      gust: h.windGustsKmh ?? 0,
+      dir: h.windDirectionDeg,
+    });
+  }
+
+  if (
+    samples.length === 0 &&
+    currentWeather &&
+    currentWeather.windDirectionDeg !== null &&
+    currentWeather.windDirectionDeg !== undefined
+  ) {
+    samples.push({
+      wind: currentWeather.windSpeedKmh ?? 0,
+      gust: currentWeather.windGustsKmh ?? 0,
+      dir: currentWeather.windDirectionDeg,
+    });
+  }
+
+  if (samples.length === 0) {
+    return empty;
+  }
+
+  const cfg = HYDROLOGY_V2_THRESHOLDS;
+  let moderateHours = 0;
+  let strongHours = 0;
+  let maxSeWind = 0;
+  let maxSeGust = 0;
+  let dominantDir: number | null = null;
+  let dominantIntensity = -1;
+
+  for (const s of samples) {
+    const isSeSector = s.dir >= cfg.sudestadaMinDeg && s.dir <= cfg.sudestadaMaxDeg;
+    if (!isSeSector) continue;
+
+    const isMod = s.wind >= cfg.sudestadaModerateWindKmh || s.gust >= cfg.sudestadaModerateGustKmh;
+    const isStrong = s.wind >= cfg.sudestadaStrongWindKmh || s.gust >= cfg.sudestadaStrongGustKmh;
+
+    if (isMod) {
+      moderateHours += 1;
+      if (s.wind > maxSeWind) maxSeWind = s.wind;
+      if (s.gust > maxSeGust) maxSeGust = s.gust;
+      const intensity = Math.max(s.wind, s.gust * 0.65);
+      if (intensity > dominantIntensity) {
+        dominantIntensity = intensity;
+        dominantDir = Math.round(s.dir);
+      }
+    }
+    if (isStrong) {
+      strongHours += 1;
+    }
+  }
+
+  let severity: SudestadaMetrics['severity'] = 'none';
+  if (
+    strongHours >= cfg.sudestadaStrongHours ||
+    (moderateHours >= cfg.sudestadaStrongHours &&
+      maxSeGust >= cfg.sudestadaStrongGustKmh &&
+      maxSeWind >= 30)
+  ) {
+    severity = 'strong';
+  } else if (moderateHours >= cfg.sudestadaModerateHours) {
+    severity = 'moderate';
+  }
+
+  if (severity === 'none') {
+    return empty;
+  }
+
+  const isHighStage =
+    (primaryStation?.marginToAlertM !== null &&
+      primaryStation?.marginToAlertM !== undefined &&
+      primaryStation.marginToAlertM <= cfg.sudestadaHighStageMarginM) ||
+    (primaryStation === null &&
+      glofasRatioToMedian !== null &&
+      glofasRatioToMedian !== undefined &&
+      glofasRatioToMedian >= 1.8);
+
+  const bonusPoints =
+    severity === 'strong'
+      ? isHighStage
+        ? cfg.sudestadaBonusStrongHighStage
+        : cfg.sudestadaBonusStrongLowStage
+      : isHighStage
+        ? cfg.sudestadaBonusModerateHighStage
+        : cfg.sudestadaBonusModerateLowStage;
+
+  return {
+    active: true,
+    severity,
+    sustainedSeWindKmh: Math.round(maxSeWind * 10) / 10,
+    maxSeGustKmh: maxSeGust > 0 ? Math.round(maxSeGust * 10) / 10 : null,
+    durationHoursNext24h: moderateHours,
+    dominantDirectionDeg: dominantDir,
+    bonusPoints,
+  };
 }
 
 /**
@@ -135,6 +318,128 @@ export function computePluvialSubIndex(
       rain72hMm,
       rain7dAntecedentMm: summary.last7dMm,
     },
+    factors,
+  };
+}
+
+/**
+ * Sub-índice Hidrométrico Real (0–100) sobre escala oficial INA/PNA + onda aguas arriba + sudestada (ADR-007).
+ */
+export function computeGaugeSubIndex(
+  primaryStation: HydrologyStationSnapshot | null | undefined,
+  corridorStations: readonly HydrologyStationSnapshot[] = [],
+  sudestada: SudestadaMetrics | null = null,
+): GaugeEvaluationResult {
+  if (
+    !primaryStation ||
+    primaryStation.isStale ||
+    primaryStation.alertLevelM === null ||
+    primaryStation.evacuationLevelM === null
+  ) {
+    return {
+      applicable: false,
+      subIndex: null,
+      factors: [],
+    };
+  }
+
+  const cfg = HYDROLOGY_V2_THRESHOLDS;
+  const heightM = primaryStation.heightM;
+  const alertM = primaryStation.alertLevelM;
+  const evacM = primaryStation.evacuationLevelM;
+  const lowWaterM = primaryStation.lowWaterLevelM ?? 0;
+  const approachStart = alertM - cfg.alertApproachMarginM;
+
+  let baseScore: number;
+  if (heightM < approachStart) {
+    baseScore = lerpClamped(
+      heightM,
+      Math.min(lowWaterM, approachStart - 0.1),
+      approachStart,
+      0,
+      24,
+    );
+  } else if (heightM < alertM) {
+    baseScore = lerpClamped(heightM, approachStart, alertM, 25, 49);
+  } else if (heightM < evacM) {
+    baseScore = lerpClamped(heightM, alertM, evacM, 50, 74);
+  } else {
+    baseScore = lerpClamped(heightM, evacM, evacM + 0.6, 75, 100);
+  }
+
+  const marginText =
+    primaryStation.marginToAlertM !== null
+      ? primaryStation.marginToAlertM > 0
+        ? `a ${formatHeightM(primaryStation.marginToAlertM)} del alerta`
+        : primaryStation.marginToEvacuationM !== null && primaryStation.marginToEvacuationM <= 0
+          ? `supera evacuación (${formatHeightM(evacM)})`
+          : `supera alerta (${formatHeightM(alertM)})`
+      : `alerta ${formatHeightM(alertM)}`;
+
+  const factors: RiskFactor[] = [
+    {
+      id: 'hydrology-real-gauge',
+      domain: 'hydrology',
+      label: `Altura real en puerto ${primaryStation.name} (INA/PNA)`,
+      valueFormatted: `${formatHeightM(heightM)} (${marginText})`,
+      impact: scoreToRiskLevel(Math.round(baseScore)),
+    },
+  ];
+
+  let bonus = 0;
+
+  if (primaryStation.delta24hM !== null && primaryStation.delta24hM >= cfg.risingDelta24hM) {
+    bonus += cfg.risingDeltaBonus;
+    factors.push({
+      id: 'hydrology-local-rising',
+      domain: 'hydrology',
+      label: `Ascenso local del río en 24 h (${primaryStation.name})`,
+      valueFormatted: `${formatSignedDeltaM(primaryStation.delta24hM)} (+${cfg.risingDeltaBonus} pts)`,
+      impact: 'moderate',
+    });
+  }
+
+  const upstreamInAlert = corridorStations.filter(
+    (s) =>
+      s.role === 'upstream' &&
+      !s.isStale &&
+      (s.officialStatus === 'evacuation' ||
+        (s.officialStatus === 'alert' && s.trend !== 'falling')),
+  );
+
+  if (upstreamInAlert.length >= cfg.upstreamAlertMinStations) {
+    bonus += cfg.upstreamWaveBonus;
+    const names = upstreamInAlert
+      .slice(-3)
+      .map((s) => s.name)
+      .join(', ');
+    factors.push({
+      id: 'hydrology-upstream-wave',
+      domain: 'hydrology',
+      label: `Onda de crecida aguas arriba en alerta/evacuación (${upstreamInAlert.length} puertos)`,
+      valueFormatted: `${names} (+${cfg.upstreamWaveBonus} pts)`,
+      impact: upstreamInAlert.some((s) => s.officialStatus === 'evacuation') ? 'high' : 'moderate',
+    });
+  }
+
+  if (sudestada?.active && sudestada.bonusPoints > 0) {
+    bonus += sudestada.bonusPoints;
+    const cardinal = formatWindDirectionCardinal(sudestada.dominantDirectionDeg);
+    factors.push({
+      id: 'hydrology-sudestada',
+      domain: 'sudestada',
+      label: `Riesgo de represamiento por sudestada (${cardinal}, ${sudestada.durationHoursNext24h} h en 24 h)`,
+      valueFormatted: `${formatNumberEsAr(sudestada.sustainedSeWindKmh, 0)} km/h${
+        sudestada.maxSeGustKmh ? ` · ráf. ${formatNumberEsAr(sudestada.maxSeGustKmh, 0)} km/h` : ''
+      } (+${sudestada.bonusPoints} pts)`,
+      impact: sudestada.severity === 'strong' ? 'high' : 'moderate',
+    });
+  }
+
+  const subIndex = clamp(Math.round(baseScore + bonus), 0, 100);
+  return {
+    applicable: true,
+    subIndex,
     factors,
   };
 }
@@ -263,17 +568,115 @@ export function computeFluvialSubIndex(
   };
 }
 
+function buildTopographicZones(
+  primaryStation: HydrologyStationSnapshot | null,
+  pluvialSubIndex: number | null,
+  riverfrontScore: number,
+  sudestada: SudestadaMetrics,
+): TopographicZoneRisk[] {
+  if (!primaryStation) return [];
+
+  const bluffScore = clamp(pluvialSubIndex ?? 0, 0, 100);
+  const isRiverElevated =
+    (primaryStation.marginToAlertM !== null &&
+      primaryStation.marginToAlertM <= HYDROLOGY_V2_THRESHOLDS.alertApproachMarginM) ||
+    sudestada.active;
+  const islandsScore = clamp(
+    riverfrontScore + (isRiverElevated ? HYDROLOGY_V2_THRESHOLDS.deltaIslandsExtraScore : 0),
+    0,
+    100,
+  );
+
+  return [
+    {
+      zone: 'bluff_urban',
+      labelEs: 'Casco urbano (barranca)',
+      elevationHintEs: '~20–30 m s.n.m.',
+      level: scoreToRiskLevel(bluffScore),
+      score: bluffScore,
+      summaryEs:
+        'Protegido de crecidas fluviales directas; expuesto solo a lluvia intensa y desagües urbanos.',
+    },
+    {
+      zone: 'riverfront_lowland',
+      labelEs: 'Costanera, puerto y bajos ribereños',
+      elevationHintEs: '~0–4 m s.n.m.',
+      level: scoreToRiskLevel(riverfrontScore),
+      score: riverfrontScore,
+      summaryEs: `Responde a la altura en ${primaryStation.name} (${formatHeightM(primaryStation.heightM)})${
+        sudestada.active ? ' amplificada por sudestada' : ''
+      }.`,
+    },
+    {
+      zone: 'delta_islands',
+      labelEs: 'Islas del Delta y canales',
+      elevationHintEs: '~0–3 m s.n.m.',
+      level: scoreToRiskLevel(islandsScore),
+      score: islandsScore,
+      summaryEs:
+        'Máxima sensibilidad ante crecidas del Paraná, onda aguas arriba y represamiento por viento SE–S.',
+    },
+  ];
+}
+
 /**
- * Evaluación integrada del riesgo de inundación (docs/07-logica-de-riesgo.md §2.3).
+ * Evaluación integrada del Modelo Hidrológico v2 (ADR-005 + ADR-007):
+ * Prioriza altura real INA/PNA + sudestada + lluvia local, manteniendo GloFAS v4 como tendencia y fallback.
  */
 export function evaluateFloodRisk(input: FloodRiskEvaluationInput): FloodRiskSnapshot {
   const pluvial = computePluvialSubIndex(input.precipitationSummary);
-  const fluvial = computeFluvialSubIndex(input.fluvialMetrics);
+  const glofas = computeFluvialSubIndex(input.fluvialMetrics);
+  const primaryStation = input.primaryStation ?? null;
+  const corridorStations = input.corridorStations ? [...input.corridorStations] : [];
 
-  const factors: RiskFactor[] = [...pluvial.factors, ...fluvial.factors];
+  const sudestada = evaluateSudestadaRisk(
+    input.location,
+    input.hourlyWeather,
+    input.currentWeather,
+    primaryStation,
+    input.fluvialMetrics?.ratioToMedian ?? null,
+  );
+
+  const gauge = computeGaugeSubIndex(primaryStation, corridorStations, sudestada);
+
+  let hydrologySource: FloodHydrologySource = 'pluvial_only';
+  let effectiveFluvialSubIndex: number | null = null;
+  const factors: RiskFactor[] = [];
+
+  if (gauge.applicable && gauge.subIndex !== null) {
+    hydrologySource = 'ina_real_gauge';
+    effectiveFluvialSubIndex = gauge.subIndex;
+    factors.push(...gauge.factors, ...pluvial.factors);
+    // GloFAS se conserva como factor informativo de tendencia de cuenca
+    const glofasPeakFactor = glofas.factors.find((f) => f.id === 'fluvial-peak-7d');
+    if (glofasPeakFactor) {
+      factors.push({
+        ...glofasPeakFactor,
+        id: 'fluvial-glofas-context',
+        label: 'Tendencia de cuenca 7 d (referencia GloFAS 5 km)',
+      });
+    }
+  } else if (glofas.applicable && glofas.subIndex !== null) {
+    hydrologySource = 'glofas_fallback';
+    effectiveFluvialSubIndex = clamp(glofas.subIndex + sudestada.bonusPoints, 0, 100);
+    factors.push(...pluvial.factors, ...glofas.factors);
+    if (sudestada.active && sudestada.bonusPoints > 0) {
+      const cardinal = formatWindDirectionCardinal(sudestada.dominantDirectionDeg);
+      factors.push({
+        id: 'hydrology-sudestada',
+        domain: 'sudestada',
+        label: `Riesgo de represamiento por sudestada (${cardinal}, ${sudestada.durationHoursNext24h} h en 24 h)`,
+        valueFormatted: `${formatNumberEsAr(sudestada.sustainedSeWindKmh, 0)} km/h (+${sudestada.bonusPoints} pts)`,
+        impact: sudestada.severity === 'strong' ? 'high' : 'moderate',
+      });
+    }
+  } else {
+    hydrologySource = 'pluvial_only';
+    factors.push(...pluvial.factors, ...glofas.factors);
+  }
+
   let status: SnapshotStatus = 'ok';
-
-  if (input.fluvialUnavailableReason) {
+  if (input.fluvialUnavailableReason && hydrologySource !== 'ina_real_gauge') {
     status = 'degraded';
     factors.push({
       id: 'fluvial-unavailable',
@@ -285,9 +688,9 @@ export function evaluateFloodRisk(input: FloodRiskEvaluationInput): FloodRiskSna
   }
 
   let score = 0;
-  if (pluvial.subIndex !== null && fluvial.subIndex !== null) {
-    const primary = Math.max(pluvial.subIndex, fluvial.subIndex);
-    const secondary = Math.min(pluvial.subIndex, fluvial.subIndex);
+  if (pluvial.subIndex !== null && effectiveFluvialSubIndex !== null) {
+    const primary = Math.max(pluvial.subIndex, effectiveFluvialSubIndex);
+    const secondary = Math.min(pluvial.subIndex, effectiveFluvialSubIndex);
     const secondaryBonus =
       secondary >= FLOOD_RISK_THRESHOLDS.combinedSecondaryMinScore
         ? FLOOD_RISK_THRESHOLDS.combinedSecondaryWeight * secondary
@@ -295,11 +698,18 @@ export function evaluateFloodRisk(input: FloodRiskEvaluationInput): FloodRiskSna
     score = clamp(Math.round(primary + secondaryBonus), 0, 100);
   } else if (pluvial.subIndex !== null) {
     score = pluvial.subIndex;
-  } else if (fluvial.subIndex !== null) {
-    score = fluvial.subIndex;
+  } else if (effectiveFluvialSubIndex !== null) {
+    score = effectiveFluvialSubIndex;
   } else {
     status = 'degraded';
   }
+
+  const topographicZones = buildTopographicZones(
+    primaryStation,
+    pluvial.subIndex,
+    score,
+    sudestada,
+  );
 
   const fluvialMetrics: FloodFluvialMetrics = input.fluvialMetrics
     ? {
@@ -332,10 +742,20 @@ export function evaluateFloodRisk(input: FloodRiskEvaluationInput): FloodRiskSna
     level: scoreToRiskLevel(score),
     score,
     pluvialSubIndex: pluvial.subIndex,
-    fluvialSubIndex: fluvial.subIndex,
-    fluvialApplicable: fluvial.applicable,
+    fluvialSubIndex: effectiveFluvialSubIndex,
+    gaugeSubIndex: gauge.subIndex,
+    hydrologySource,
+    fluvialApplicable: gauge.applicable || glofas.applicable,
     pluvialMetrics: pluvial.metrics,
     fluvialMetrics,
+    primaryStation,
+    corridorStations,
+    sudestadaMetrics: sudestada,
+    topographicZones,
+    officialLinks: {
+      ina: OFFICIAL_URLS.inaPortal,
+      pna: OFFICIAL_URLS.pnaAlturas,
+    },
     dischargeSeries: (input.dischargeSeries ?? []).slice(-21),
     factors,
     limitations: [...FLOOD_LIMITATIONS_ES],

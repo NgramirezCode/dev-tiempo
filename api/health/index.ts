@@ -10,9 +10,10 @@ export async function handleHealthRequest(
     request,
     {
       status: 'ok',
-      version: '0.3.0',
+      version: '0.4.0',
       firmsConfigured: env.firmsConfigured,
       metUserAgentConfigured: env.metUserAgentConfigured,
+      hydrologyInaEnabled: env.hydrologyInaEnabled,
       timestamp: new Date().toISOString(),
     },
     {

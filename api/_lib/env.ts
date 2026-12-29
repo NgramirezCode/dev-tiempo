@@ -1,4 +1,7 @@
-import { DEFAULT_UPSTREAM_TIMEOUT_MS } from '../../shared/constants/cache.js';
+import {
+  DEFAULT_INA_TIMEOUT_MS,
+  DEFAULT_UPSTREAM_TIMEOUT_MS,
+} from '../../shared/constants/cache.js';
 import { ALLOWED_FIRMS_SOURCES, DEFAULT_FIRMS_SOURCES } from '../../shared/constants/sources.js';
 
 export type RawEnvSource = Record<string, string | undefined>;
@@ -11,6 +14,8 @@ export interface ServerEnv {
   readonly firmsSources: readonly string[];
   readonly allowedOrigins: readonly string[];
   readonly upstreamTimeoutMs: number;
+  readonly hydrologyInaEnabled: boolean;
+  readonly inaTimeoutMs: number;
 }
 
 const FALLBACK_MET_USER_AGENT =
@@ -56,6 +61,15 @@ export function readServerEnv(source: RawEnvSource = getDefaultRawEnv()): Server
       ? Math.round(parsedTimeout)
       : DEFAULT_UPSTREAM_TIMEOUT_MS;
 
+  const rawInaEnabled = source.HYDROLOGY_INA_ENABLED?.trim().toLowerCase() ?? '';
+  const hydrologyInaEnabled = !['false', '0', 'off', 'no'].includes(rawInaEnabled);
+
+  const parsedInaTimeout = Number(source.INA_TIMEOUT_MS);
+  const inaTimeoutMs =
+    Number.isFinite(parsedInaTimeout) && parsedInaTimeout >= 1000 && parsedInaTimeout <= 15000
+      ? Math.round(parsedInaTimeout)
+      : DEFAULT_INA_TIMEOUT_MS;
+
   return {
     firmsMapKey,
     firmsConfigured: firmsMapKey !== null,
@@ -64,6 +78,8 @@ export function readServerEnv(source: RawEnvSource = getDefaultRawEnv()): Server
     firmsSources,
     allowedOrigins,
     upstreamTimeoutMs,
+    hydrologyInaEnabled,
+    inaTimeoutMs,
   };
 }
 

@@ -83,6 +83,21 @@ export function formatDischargeM3s(m3s: number | null | undefined): string {
   return `${formatNumberEsAr(Math.round(m3s), 0)} m³/s`;
 }
 
+export function formatHeightM(meters: number | null | undefined): string {
+  if (meters === null || meters === undefined || !Number.isFinite(meters)) {
+    return '—';
+  }
+  return `${formatNumberEsAr(meters, 2)} m`;
+}
+
+export function formatSignedDeltaM(deltaM: number | null | undefined): string {
+  if (deltaM === null || deltaM === undefined || !Number.isFinite(deltaM)) {
+    return '—';
+  }
+  const sign = deltaM > 0 ? '+' : '';
+  return `${sign}${formatNumberEsAr(deltaM, 2)} m`;
+}
+
 export function formatPm25(pm25: number | null | undefined): string {
   if (pm25 === null || pm25 === undefined || !Number.isFinite(pm25)) {
     return '—';

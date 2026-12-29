@@ -9,6 +9,7 @@ const API_ROUTE_MAP: Record<string, string> = {
   '/api/weather': '/api/weather/index.ts',
   '/api/weather/air-quality': '/api/weather/air-quality.ts',
   '/api/flood': '/api/flood/index.ts',
+  '/api/hydrology/stations': '/api/hydrology/stations.ts',
   '/api/wildfire': '/api/wildfire/index.ts',
   '/api/wildfire/hotspots': '/api/wildfire/hotspots.ts',
   '/api/geocode': '/api/geocode/index.ts',

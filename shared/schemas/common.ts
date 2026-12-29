@@ -19,6 +19,7 @@ export const DataAttributionSchema = z.object({
     'open-meteo-air-quality',
     'open-meteo-geocoding',
     'open-meteo-flood',
+    'ina-siyah',
     'nasa-firms-viirs',
     'estimated-rules',
   ]),
@@ -67,7 +68,16 @@ export type TypedApiError = z.infer<typeof TypedApiErrorSchema>;
 
 export const RiskFactorSchema = z.object({
   id: z.string(),
-  domain: z.enum(['pluvial', 'fluvial', 'meteorological', 'hotspots', 'smoke', 'system']),
+  domain: z.enum([
+    'pluvial',
+    'fluvial',
+    'hydrology',
+    'sudestada',
+    'meteorological',
+    'hotspots',
+    'smoke',
+    'system',
+  ]),
   label: z.string(),
   valueFormatted: z.string(),
   impact: RiskLevelSchema,
