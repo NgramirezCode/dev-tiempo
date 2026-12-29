@@ -4,18 +4,21 @@ Todos los cambios relevantes de **dev-tiempo (AlertaClima)** se documentan en es
 
 ---
 
-## [Unreleased]
+## [0.3.0] - 2026-12-29 (Fase 3 y Fase 4 — MVP Verificado)
 
 ### Agregado (Fase 3 — Base del MVP, BFF, PWA, Pruebas y CI)
 - **Tooling y calidad:** `package.json`, `tsconfig.json` (`strict: true`, aliases `@/*` y `@shared/*`), Vite + React + TypeScript, `vercel.json`, ESLint (TS + React Hooks + jsx-a11y + reglas de frontera entre capas), Prettier, Vitest, Playwright, Husky, lint-staged y Commitlint.
 - **Núcleo compartido (`shared/`):** Constantes geográficas PBA/San Pedro, TTLs de caché, umbrales de riesgo, códigos WMO, contratos Zod unificados (`WeatherSnapshot`, `AirQualitySnapshot`, `FloodRiskSnapshot`, `WildfireSnapshot` con GeoJSON y `configStatus`, `AlertItem`, `LocationItem`, `DataAttribution`, `RiskAssessment`, `TypedApiError`) y motor determinístico (`floodRisk`, `wildfireRisk`, `estimatedAlerts`, `firmsCsv`, `geo`, `units`, `datetime`).
 - **Proxy BFF portable (`api/`):** Cliente HTTP resiliente (`AbortController` timeout configurable con default `6000 ms`, hasta 2 reintentos con backoff + jitter en `5xx`/red, respeto de `429`/`Retry-After`), cabeceras de seguridad/CORS/`Cache-Control`, endpoints `/api/weather`, `/api/weather/air-quality`, `/api/flood`, `/api/wildfire`, `/api/wildfire/hotspots`, `/api/geocode` y `/api/health`, fallback automático Open-Meteo -> MET Norway y degradación tipada `MISSING_CONFIG` si falta `FIRMS_MAP_KEY`.
-- **Arranque local sin fricción:** Middleware de Vite dev en `vite.config.ts` para servir frontend + `/api/*` directamente con `npm run dev`.
-- **Frontend PWA y Mapa (`src/`):** Módulos `weather` (con badge compacto de aire/humo), `flood`, `wildfire`, `alerts` (con enlace directo al SAT del SMN), `geolocation` (modal `<dialog>`, buscador PBA, favoritos y GPS opt-in), `settings` (tema claro/oscuro/sistema, unidades, atribuciones y borrado local Ley 25.326), mapa diferido `React.lazy` con MapLibre GL JS + OpenFreeMap (`liberty`/`dark`) y vista alternativa en tabla accesible, iconos PWA válidos y Service Worker (`vite-plugin-pwa`).
-- **Testing y CI:** 46 pruebas unitarias, de integración y contrato en Vitest (cobertura > 99 % en líneas en `shared/risk/`), pruebas E2E determinísticas en Playwright y pipeline gratuito en `.github/workflows/ci.yml`.
+- **Arranque local sin fricción:** Middleware de Vite dev y preview en `vite.config.ts` para servir frontend + `/api/*` directamente con `npm run dev` y `npm run preview` (con cabeceras CSP de `vercel.json`).
+- **Frontend PWA y Mapa (`src/`):** Módulos `weather` (con badge compacto de aire/humo), `flood`, `wildfire`, `alerts` (con enlace directo al SAT del SMN), `geolocation` (modal `<dialog>`, buscador PBA, favoritos y GPS opt-in), `settings` (tema claro/oscuro/sistema, unidades, atribuciones y borrado local Ley 25.326), mapa diferido con importación dinámica de MapLibre GL JS + OpenFreeMap (`liberty`/`dark`) y vista alternativa en tabla accesible, iconos PWA válidos y Service Worker (`vite-plugin-pwa`).
+- **Testing y CI:** Suite Vitest + Playwright E2E y pipeline gratuito en `.github/workflows/ci.yml`.
 
-### Pendiente (Fase 4 — Verificación integral)
-- Auditoría Lighthouse, pruebas visuales en navegador con Artifacts, auditoría de seguridad y redacción de `docs/informe-de-verificacion.md`.
+### Corregido y Verificado (Fase 4 — Verificación Integral, Seguridad y Rendimiento)
+- **Cobertura crítica del BFF:** Ampliación de la suite Vitest a **64 pruebas** (7 archivos; 98,31 % líneas globales, 99,79 % líneas en `shared/risk/`, 95,50 % en `api/_lib/` y 97,34 % en `api/_lib/adapters/`), cubriendo timeouts (`504`), `429` con `Retry-After` numérico y HTTP-date, fallback MET Norway, payloads malformados (`502`), CORS y sanitización de errores.
+- **Seguridad y CSP:** Actualización a `zod@^4.6.7` resolviendo `GHSA-mrhx-c7xc-m3w5` (**0 vulnerabilidades en producción** en `npm audit --omit=dev`), `z.config({ jitless: true })` para **0 violaciones CSP `eval`**, rechazo estricto HTTP `400` ante coordenadas parciales en `/api/wildfire`, sanitización de errores `500` y endurecimiento de CSP en `vercel.json` (`child-src 'self' blob:`, `img-src ... https://tiles.openfreemap.org`, `object-src 'none'`).
+- **Rendimiento y Accesibilidad (Lighthouse):** Corrección de WCAG 2.5.3 (`label-content-name-mismatch`) y anidamiento semántico en tarjetas (100/100 en Accessibility y Best Practices con 0 hallazgos), caché de formateadores `Intl.DateTimeFormat`/`Intl.NumberFormat`, skeletons responsivos que redujeron el CLS móvil un 98,8 % (`0,731 -> 0,009`), registro de Service Worker post-`load` y exclusión de `maplibre-*` del precaché Workbox (-70 %, de `1.573 KiB` a `473 KiB`), logrando **LCP 0,9 s en 4G** y **Performance Desktop 92**.
+- **Documentación y entregable final:** Sincronización de `docs/01`, `03`, `04`, `05`, `08`, `10`, `README.md` y `.env.example`, y emisión de [`docs/informe-de-verificacion.md`](docs/informe-de-verificacion.md).
 
 ---
 

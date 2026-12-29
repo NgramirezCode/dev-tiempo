@@ -1,6 +1,6 @@
 # 04 · APIs, Fuentes de Datos y Plan de Contingencia
 
-> **Estado del documento:** Aprobado para Fase 2  
+> **Estado del documento:** Sincronizado con MVP verificado (Fase 4)  
 > **Fecha:** 2026-12-29  
 > **Base documental vinculante:** [`docs/fuentes.md`](fuentes.md), [`ADR-002`](adr/ADR-002-bff-proxy-hosting-y-cache.md), [`ADR-003`](adr/ADR-003-motor-de-mapas-y-teselas.md), [`ADR-004`](adr/ADR-004-fuentes-de-datos-y-estrategia-pba.md).
 
@@ -45,11 +45,12 @@ Toda cifra, licencia y estado de verificación proviene de `docs/fuentes.md` (ve
 
 | Dominio | Escenario de fallo | Acción del BFF (`api/`) | Comportamiento en UI (`src/`) |
 | :--- | :--- | :--- | :--- |
-| **Clima** | Open-Meteo `5xx`, `429` o timeout (> 8 s) | Activa fallback automático a **MET Norway Locationforecast 2.0 (`/compact`)** enviando `MET_USER_AGENT` y coordenadas redondeadas (≤ 4 decimales). Marca `isFallback: true`, `status: 'degraded'`. | Muestra datos de MET Norway con insignia visible *"Fuente alternativa: MET Norway"*. Campos ausentes en `/compact` (sensación térmica, ráfagas) muestran `—`. |
-| **Clima** | Fallan Open-Meteo y MET Norway | Devuelve `503` (`TypedApiError` `UPSTREAM_UNAVAILABLE`, `Cache-Control: no-store`). Si Edge CDN tiene copia SWR, sirve copia obsoleta. | Conserva el último `WeatherSnapshot` de `localStorage` con banner de datos guardados + botón "Reintentar". |
-| **Aire / Humo** | Open-Meteo Air Quality falla o `429` | Devuelve `503` o `429` tipado independiente de `/api/weather`. | El badge de aire en portada muestra *"Calidad del aire temporalmente no disponible"* sin bloquear el clima ni el resto de módulos. |
-| **Inundaciones** | Open-Meteo Flood (GloFAS) falla | Devuelve error tipado o datos parciales indicando `fluvialSubIndex: null`. | El motor `shared/risk/floodRisk.ts` calcula el riesgo solo con el **sub-índice pluvial** (lluvia 24 h / 72 h / 7 d de Forecast), marca `status: 'degraded'` y advierte que el caudal fluvial no pudo consultarse. |
-| **Incendios** | Falta `FIRMS_MAP_KEY`, cuota `429` o caída de NASA FIRMS | `/api/wildfire` no crashea: retorna `hotspots: []`, `hotspotSubIndex: null`, `status: 'degraded'` con motivo `FIRMS_UNAVAILABLE` o `FIRMS_KEY_MISSING`, calculando el resto del riesgo (30-30-30 + humo). | Muestra peligro meteorológico (30-30-30) y humo normalmente; exhibe nota clara: *"Focos satelitales FIRMS no disponibles en este momento"*. |
+| **Clima** | Open-Meteo `5xx`, `429` o timeout (> `UPSTREAM_TIMEOUT_MS`, default **6.000 ms**, con hasta 2 reintentos backoff+jitter en `5xx`/red) | Activa fallback automático a **MET Norway Locationforecast 2.0 (`/compact`)** enviando `MET_USER_AGENT` y coordenadas redondeadas (≤ 4 decimales). Marca `isFallback: true`, `status: 'degraded'`. Si ambos responden `429`, propaga HTTP `429` (`RATE_LIMITED`) respetando `Retry-After`. | Muestra datos de MET Norway con insignia visible *"Fuente alternativa activa: MET Norway..."*. Campos ausentes en `/compact` (sensación térmica, ráfagas) muestran `—`. |
+| **Clima** | Fallan Open-Meteo y MET Norway | Devuelve `503`/`504` (`TypedApiError` `UPSTREAM_UNAVAILABLE` / `UPSTREAM_TIMEOUT`, `Cache-Control: no-store`). Si Edge CDN tiene copia SWR, sirve copia obsoleta. | Conserva el último `WeatherSnapshot` de `localStorage` con banner de datos guardados + botón "Reintentar". |
+| **Aire / Humo** | Open-Meteo Air Quality falla o `429` | `/api/weather` consulta calidad del aire en paralelo sin bloquear clima (`airQuality: null` si falla); el endpoint dedicado `GET /api/weather/air-quality` devuelve `503` o `429` tipado independiente. | El badge de aire en portada muestra *"Calidad del aire temporalmente no disponible"* sin bloquear el clima ni el resto de módulos. |
+| **Inundaciones** | Open-Meteo Flood (GloFAS) falla | `/api/flood` degrada a solo componente pluvial (lluvia de Open-Meteo Forecast) con `fluvialSubIndex: null`, `status: 'degraded'` y `Cache-Control` de clima; solo retorna `503` si fallan tanto GloFAS como Forecast. | El motor `shared/risk/floodRisk.ts` calcula el riesgo con el **sub-índice pluvial**, marca `status: 'degraded'` y advierte que el caudal fluvial no pudo consultarse. |
+| **Incendios** | Falta `FIRMS_MAP_KEY`, cuota `429` o caída de NASA FIRMS | `/api/wildfire` y `/api/wildfire/hotspots` nunca crashean por falta de clave: retornan HTTP `200` (`Cache-Control: no-store`) con `configStatus: 'MISSING_CONFIG'`, `hotspots: []`, `geojson: FeatureCollection` vacío, `hotspotSubIndex: null` y `status: 'degraded'`, calculando igualmente 30-30-30 + humo. Si la clave existe y falla 1 satélite VIIRS, entrega focos parciales (`status: 'degraded'`). | Muestra peligro meteorológico (30-30-30) y humo normalmente; exhibe nota clara en Inicio, Detalle y Ajustes indicando que falta `FIRMS_MAP_KEY` en el servidor. |
+| **Diagnóstico** | Verificación operativa post-despliegue | `GET /api/health` (`Cache-Control: no-store`) informa `status`, `version`, `firmsConfigured` y `metUserAgentConfigured` en formato booleano sin filtrar valores reales. | Permite auditar configuración en local y Vercel Hobby sin exponer secretos. |
 | **Geocoding** | Open-Meteo Geocoding falla | Devuelve `503` tipado. | Permite elegir cualquiera de las localidades favoritas guardadas localmente y la lista integrada de localidades clave de PBA (San Pedro, San Nicolás, Zárate, Pergamino, La Plata, Mar del Plata, Bahía Blanca, Junín, Tigre). |
 | **Mapa** | OpenFreeMap no responde o navegador sin WebGL | N/A (carga directa desde cliente). | Captura error de estilo/WebGL en `modules/map` y renderiza vista alternativa de lista/tabla de focos con coordenadas y distancia en km (`ADR-003`). |
 | **Red completa** | Dispositivo sin internet (offline) | No aplica. | Service Worker sirve el shell PWA; `services/` lee el último snapshot de `localStorage` y muestra banner persistente de modo offline con fecha/hora UTC-3. |
@@ -120,7 +121,7 @@ GET https://api.open-meteo.com/v1/forecast?latitude=-33.68&longitude=-59.67&curr
 **Request oficial (desde BFF únicamente):**
 ```http
 GET https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=-33.68&lon=-59.67
-User-Agent: AlertaClima/0.1.0 (https://github.com/OWNER/dev-tiempo; contacto@ejemplo.local)
+User-Agent: AlertaClima/0.3.0 (https://github.com/OWNER/dev-tiempo; contacto@ejemplo.local)
 Accept: application/json
 ```
 
@@ -285,7 +286,7 @@ GET https://flood-api.open-meteo.com/v1/flood?latitude=-33.68&longitude=-59.67&d
   }
 }
 ```
-> **Hallazgo técnico crítico verificado en vivo:** En Open-Meteo Flood, `river_discharge_p75` y `river_discharge_max` representan percentiles **del ensamble de pronóstico de ese día** (no una climatología histórica de años previos). Por eso el BFF solicita en **una única llamada** los 365 días previos (`start_date = today - 365d` hasta `end_date = today + 14d`): los 365 días pasados construyen los percentiles locales reales (`baselineP50`, `baselineP75`, `baselineP90`, `baselineMax` —en la prueba real de San Pedro: `p50=13.995 m³/s`, `p75=18.620 m³/s`, `p90=29.308 m³/s`, `max=42.657 m³/s`—) y los 14 días futuros aportan el pronóstico y la dispersión superior (`river_discharge_p75`/`max`).
+> **Hallazgo técnico crítico verificado en vivo e implementado en `api/_lib/adapters/openMeteoFlood.ts`:** En Open-Meteo Flood, `river_discharge_p75` y `river_discharge_max` representan percentiles **del ensamble de pronóstico de ese día** (no una climatología histórica de años previos). Por eso el BFF consulta en **una única llamada** los parámetros `daily=river_discharge,river_discharge_p75,river_discharge_max` con `start_date = today - 365d` y `end_date = today + 14d` (el normalizador además acepta opcionalmente `river_discharge_mean` y `river_discharge_median` si están presentes): los 365 días pasados construyen los percentiles locales reales (`baselineP50`, `baselineP75`, `baselineP90`, `baselineMax` —en la prueba real de San Pedro: `p50=13.995 m³/s`, `p75=18.620 m³/s`, `p90=29.308 m³/s`, `max=42.657 m³/s`—) y los 14 días futuros aportan el pronóstico y la dispersión superior (`river_discharge_p75`/`max`).
 
 ---
 

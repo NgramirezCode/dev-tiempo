@@ -1,6 +1,6 @@
 # 10 · DevOps, CI/CD, Despliegue y Operación (USD 0)
 
-> **Estado del documento:** Aprobado para Fase 2  
+> **Estado del documento:** Sincronizado con MVP verificado (Fase 4)  
 > **Fecha:** 2026-12-29  
 > **Hosting aprobado:** Vercel Hobby (`ADR-002`) · **CI aprobado:** GitHub Actions gratuito (`docs/fuentes.md`).
 
@@ -45,7 +45,7 @@ flowchart LR
 | `MET_USER_AGENT` | Solo servidor (`api/`) | Sí (para fallback MET Norway) | Vercel → Settings → Environment Variables |
 | `FIRMS_SOURCES` | Solo servidor (`api/`) | No (default `VIIRS_SNPP_NRT,VIIRS_NOAA20_NRT`) | Vercel → Environment Variables |
 | `ALLOWED_ORIGINS` | Solo servidor (`api/`) | No (mismo origen por defecto) | Vercel → Environment Variables |
-| `UPSTREAM_TIMEOUT_MS` | Solo servidor (`api/`) | No (default `8000`) | Vercel → Environment Variables |
+| `UPSTREAM_TIMEOUT_MS` | Solo servidor (`api/`) | No (default `6000`) | Vercel → Environment Variables |
 | `VITE_APP_NAME` | Pública cliente (`src/`) | No (default `AlertaClima`) | Vercel → Environment Variables |
 | `VITE_API_BASE_URL` | Pública cliente (`src/`) | No (default `""` relativo) | Vercel → Environment Variables |
 | `VITE_MAP_STYLE_LIGHT` | Pública cliente (`src/`) | No (default OpenFreeMap `liberty`) | Vercel → Environment Variables |
@@ -71,7 +71,7 @@ Con los límites verificados en `docs/fuentes.md` (100 GB Fast Data Transfer, 1M
 
 ## 5. Monitoreo y observabilidad sin costo (USD 0)
 
-1. **Endpoint liviano de diagnóstico (`GET /api/health` opcional en Fase 3):**
+1. **Endpoint liviano de diagnóstico (`GET /api/health` implementado en `api/health/index.ts`):**
    - Devuelve JSON sin secretos: `{ status: "ok", version, firmsConfigured: boolean, metUserAgentConfigured: boolean, timestamp }`.
    - Permite verificar rápidamente tras un despliegue que las variables de entorno existen sin exponer su valor.
 2. **Logs nativos de Vercel Hobby:**

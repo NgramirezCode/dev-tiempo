@@ -1,9 +1,9 @@
 # 05 · Modelo de Datos y Contratos TypeScript + Zod
 
-> **Estado del documento:** Aprobado para Fase 2  
+> **Estado del documento:** Sincronizado con MVP verificado (Fase 4 — Zod v4.6.7 en modo `jitless: true`)  
 > **Fecha:** 2026-12-29  
-> **Ubicación del código en Fase 3:** `shared/schemas/`  
-> **Principio rector:** Ninguna respuesta de API externa llega sin validar ni sin normalizar al frontend. Todos los contratos se definen con **Zod** en `shared/schemas/` y generan los tipos TypeScript mediante `z.infer<typeof ...>`.
+> **Ubicación del código:** `shared/schemas/`  
+> **Principio rector:** Ninguna respuesta de API externa llega sin validar ni sin normalizar al frontend. Todos los contratos se definen con **Zod v4** (`z.config({ jitless: true })` para cumplir CSP `script-src 'self'` sin sondeos `eval`) en `shared/schemas/` y generan los tipos TypeScript mediante `z.infer<typeof ...>`.
 
 ---
 
@@ -67,6 +67,7 @@ export const ApiErrorCodeSchema = z.enum([
   'UPSTREAM_TIMEOUT',
   'UPSTREAM_UNAVAILABLE',
   'UPSTREAM_INVALID_PAYLOAD',
+  'MISSING_CONFIG',
   'FIRMS_KEY_MISSING',
   'INTERNAL_ERROR',
 ]);
@@ -195,6 +196,7 @@ export const WeatherSnapshotSchema = z.object({
   hourly: z.array(HourlyWeatherPointSchema).max(48),
   daily: z.array(DailyWeatherPointSchema).max(7),
   precipitationSummary: PrecipitationSummarySchema,
+  airQuality: AirQualitySnapshotSchema.nullable().optional(), // Embebido en paralelo por GET /api/weather
   status: SnapshotStatusSchema,
   attribution: DataAttributionSchema,
   generatedAt: IsoTimestampSchema,
@@ -220,6 +222,8 @@ export const RiskFactorSchema = z.object({
 export const RiverDischargePointSchema = z.object({
   date: IsoDateSchema,
   dischargeM3s: z.number().nonnegative().nullable(),
+  ensembleMeanM3s: z.number().nonnegative().nullable().optional(),
+  ensembleMedianM3s: z.number().nonnegative().nullable().optional(),
   ensembleP75M3s: z.number().nonnegative().nullable(),
   ensembleMaxM3s: z.number().nonnegative().nullable(),
   isForecast: z.boolean(),
@@ -268,11 +272,16 @@ Devuelto por `GET /api/wildfire` (y el listado puro de focos por `GET /api/wildf
 ```ts
 export const FireConfidenceSchema = z.enum(['low', 'nominal', 'high']);
 
+export const WildfireConfigStatusSchema = z.enum(['OK', 'MISSING_CONFIG']);
+export type WildfireConfigStatus = z.infer<typeof WildfireConfigStatusSchema>;
+
 export const FireHotspotSchema = z.object({
-  id: z.string(),                      // Hash determinístico (satellite + coords4 + acqTimestamp)
+  id: z.string(),                      // Hash determinístico (satellite + coords4 + acq_date + acq_time)
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
   acquiredAt: IsoTimestampSchema,      // Reconstruido desde acq_date + acq_time UTC
+  acqDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  acqTime: z.string().regex(/^\d{4}$/),
   satellite: z.string(),               // Ej. "SNPP", "NOAA-20", "NOAA-21"
   instrument: z.string(),              // "VIIRS"
   confidence: FireConfidenceSchema,    // Normalizado desde 'l' | 'n' | 'h'
@@ -285,10 +294,51 @@ export const FireHotspotSchema = z.object({
 
 export type FireHotspot = z.infer<typeof FireHotspotSchema>;
 
+export const FireHotspotFeatureCollectionSchema = z.object({
+  type: z.literal('FeatureCollection'),
+  features: z.array(
+    z.object({
+      type: z.literal('Feature'),
+      id: z.string(),
+      geometry: z.object({
+        type: z.literal('Point'),
+        coordinates: z.tuple([z.number(), z.number()]),
+      }),
+      properties: z.object({
+        id: z.string(),
+        acquiredAt: IsoTimestampSchema,
+        acqDate: z.string(),
+        acqTime: z.string(),
+        satellite: z.string(),
+        instrument: z.string(),
+        confidence: FireConfidenceSchema,
+        frpMw: z.number().nonnegative().nullable(),
+        brightTi4K: z.number().positive().nullable(),
+        dayNight: z.enum(['D', 'N']),
+        distanceKm: z.number().nonnegative().nullable().optional(),
+        bearingDeg: z.number().min(0).max(360).nullable().optional(),
+      }),
+    }),
+  ),
+});
+
+export const WildfireHotspotsFeedSchema = z.object({
+  bbox: z.string(),
+  days: z.number().int().min(1).max(2),
+  configStatus: WildfireConfigStatusSchema, // 'MISSING_CONFIG' cuando falta FIRMS_MAP_KEY
+  status: SnapshotStatusSchema,
+  hotspots: z.array(FireHotspotSchema),
+  geojson: FireHotspotFeatureCollectionSchema,
+  messageEs: z.string().optional(),
+  attribution: DataAttributionSchema,
+  generatedAt: IsoTimestampSchema,
+});
+
 export const WildfireSnapshotSchema = z.object({
   location: LocationItemSchema.pick({ latitude: true, longitude: true, isInPba: true }),
   level: RiskLevelSchema,
   score: z.number().min(0).max(100),
+  configStatus: WildfireConfigStatusSchema.default('OK'),
   meteorologicalSubIndex: z.number().min(0).max(100).nullable(),
   hotspotSubIndex: z.number().min(0).max(100).nullable(),
   smokeSubIndex: z.number().min(0).max(100).nullable(),
@@ -310,6 +360,7 @@ export const WildfireSnapshotSchema = z.object({
     nearestHotspotKm: z.number().nonnegative().nullable(),
   }),
   hotspots: z.array(FireHotspotSchema), // Focos del bbox PBA + Delta para mapa y lista
+  geojson: FireHotspotFeatureCollectionSchema, // FeatureCollection listo para capa MapLibre GL JS
   smokeMetrics: z.object({
     pm25: z.number().nonnegative().nullable(),
     pm10: z.number().nonnegative().nullable(),
@@ -380,4 +431,5 @@ Todas las claves se prefijan con versión de esquema para evitar incompatibilida
 | :--- | :--- | :--- |
 | `alertaclima:v1:preferences` | `{ theme: 'system' \| 'light' \| 'dark', tempUnit: 'C' \| 'F', windUnit: 'kmh' \| 'ms', activeLocationId: string }` | < 1 KB |
 | `alertaclima:v1:favorites` | `LocationItem[]` | Máx. 10 ubicaciones |
-| `alertaclima:v1:cache:{lat2},{lon2}` | `{ weather?, airQuality?, flood?, wildfire?, savedAt }` | Máx. 10 ubicaciones (evicción LRU) |
+| `alertaclima:v1:cache:index` | `string[]` (índice LRU de claves guardadas) | Máx. 10 ubicaciones |
+| `alertaclima:v1:cache:{lat2},{lon2}` | `{ cacheKey, weather?, airQuality?, flood?, wildfire?, savedAt }` | Máx. 10 ubicaciones (evicción LRU) |

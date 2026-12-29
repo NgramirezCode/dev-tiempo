@@ -1,6 +1,6 @@
 # 03 · Arquitectura del Sistema — `dev-tiempo` (AlertaClima)
 
-> **Estado del documento:** Aprobado para Fase 2  
+> **Estado del documento:** Sincronizado con MVP verificado (Fase 4)  
 > **Fecha:** 2026-12-29  
 > **ADRs vinculantes:** `ADR-001` (PWA React+Vite+TS), `ADR-002` (BFF Vercel Hobby + portabilidad Cloudflare), `ADR-003` (MapLibre + OpenFreeMap), `ADR-004` (Fuentes verificadas PBA), `ADR-005` (Motor determinístico de riesgo).
 
@@ -73,11 +73,12 @@ flowchart TD
     end
 
     subgraph BACKEND["api/ · Proxy BFF"]
-        LIB["_lib/\nhttpClient, cacheHeaders, coords, errors, env"]
+        LIB["_lib/\nhttpClient, headers, env, errors, logger\nadapters/ (Open-Meteo, MET Norway, FIRMS)"]
         EP_W["weather/\nGET /api/weather\nGET /api/weather/air-quality"]
         EP_FL["flood/\nGET /api/flood"]
         EP_WF["wildfire/\nGET /api/wildfire\nGET /api/wildfire/hotspots"]
         EP_GEO["geocode/\nGET /api/geocode"]
+        EP_HP["health/\nGET /api/health"]
     end
 
     UI_W & UI_FL & UI_WF & UI_AL & UI_GEO --> SVC
@@ -87,7 +88,7 @@ flowchart TD
 
     UI_FL & UI_WF & UI_AL --> RISK
     SVC --> SCHEMAS
-    EP_W & EP_FL & EP_WF & EP_GEO --> LIB
+    EP_W & EP_FL & EP_WF & EP_GEO & EP_HP --> LIB
     EP_W & EP_FL & EP_WF & EP_GEO --> SCHEMAS
     EP_FL & EP_WF & EP_W --> RISK
     RISK --> CONST
@@ -115,7 +116,7 @@ sequenceDiagram
     else Cache MISS o expirado
         CDN->>BFF: Reenvía solicitud
         BFF->>BFF: Valida lat/lon con Zod y redondea a 2 decimales
-        BFF->>OM: GET /v1/forecast (timeout 8s)
+        BFF->>OM: GET /v1/forecast (timeout 6s, hasta 2 reintentos en 5xx/red)
 
         alt Open-Meteo responde 200 OK
             OM-->>BFF: JSON horario/diario/actual (past_days=7, forecast_days=7)
@@ -152,20 +153,21 @@ Alineada estrictamente con `ADR-002` y `docs/fuentes.md`:
 
 | Endpoint BFF | Datos cubiertos | Normalización de clave | `Cache-Control` exacto | Motivo técnico |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET /api/weather` | Clima actual, horario 48 h, diario 7 d, acumulados lluvia y avisos estimados | `lat`/`lon` redondeados a **2 decimales** (~1,1 km) | `public, s-maxage=900, stale-while-revalidate=1800` | 15 min fresco / 30 min respaldo; protege cuota de 10.000 req/día de Open-Meteo y evita sobreconsultas a MET Norway. |
-| `GET /api/weather/air-quality` | Humo y calidad del aire CAMS (`pm2_5`, `pm10`, `co`, `us_aqi`, `european_aqi`) | `lat`/`lon` redondeados a **2 decimales** | `public, s-maxage=1800, stale-while-revalidate=3600` | CAMS global (~45 km) actualiza a escala horaria; 30 min fresco / 60 min respaldo. |
-| `GET /api/flood` | Serie GloFAS v4 (365 días históricos + 14 días pronóstico) + sub-índice fluvial | `lat`/`lon` redondeados a **2 decimales** | `public, s-maxage=10800, stale-while-revalidate=43200` | GloFAS tiene resolución diaria (5 km); 3 h fresco / 12 h respaldo en 1 sola llamada (~15,5 KB). |
-| `GET /api/wildfire/hotspots` | Focos activos NASA FIRMS (`VIIRS_SNPP_NRT` + `VIIRS_NOAA20_NRT`) para toda PBA | **Sin `lat`/`lon`**: bbox único provincial `-63.5,-41.1,-56.6,-33.1` + `days` (`1` o `2`) | `public, s-maxage=1200, stale-while-revalidate=7200` | Un único feed provincial cacheado 20 min / 2 h sirve a cualquier localidad de PBA y al mapa sin gastar transacciones extra de FIRMS. |
-| `GET /api/wildfire` | Snapshot combinado de incendios/humo para una localidad (consume feed provincial PBA) | `lat`/`lon` redondeados a **2 decimales** + `days` | `public, s-maxage=1200, stale-while-revalidate=7200` | Misma frescura de 20 min alineada con las pasadas satelitales VIIRS NRT. |
+| `GET /api/weather` | Clima actual, horario 48 h, diario 7 d, acumulados lluvia y `airQuality` embebido en paralelo (degradación independiente) | `lat`/`lon` redondeados a **2 decimales** (~1,1 km) | `public, s-maxage=900, stale-while-revalidate=1800` | 15 min fresco / 30 min respaldo; protege cuota de 10.000 req/día de Open-Meteo y evita sobreconsultas a MET Norway. |
+| `GET /api/weather/air-quality` | Humo y calidad del aire CAMS (`pm2_5`, `pm10`, `co`, `us_aqi`, `european_aqi`) dedicado | `lat`/`lon` redondeados a **2 decimales** | `public, s-maxage=1800, stale-while-revalidate=3600` | CAMS global (~45 km) actualiza a escala horaria; 30 min fresco / 60 min respaldo. |
+| `GET /api/flood` | Serie GloFAS v4 (365 días históricos + 14 días pronóstico) + sub-índice pluvial y fluvial | `lat`/`lon` redondeados a **2 decimales** | `public, s-maxage=10800, stale-while-revalidate=43200` (o política `weather` si GloFAS falla) | GloFAS tiene resolución diaria (5 km); 3 h fresco / 12 h respaldo en 1 sola llamada (~15,5 KB). |
+| `GET /api/wildfire/hotspots` | Focos activos NASA FIRMS (`VIIRS_SNPP_NRT` + `VIIRS_NOAA20_NRT`) + GeoJSON para toda PBA | **Sin `lat`/`lon`**: bbox único provincial `-63.5,-41.1,-56.6,-33.1` + `days` (`1` o `2`) | `public, s-maxage=1200, stale-while-revalidate=7200` (`no-store` si `configStatus: "MISSING_CONFIG"`) | Un único feed provincial cacheado 20 min / 2 h sirve a cualquier localidad de PBA y al mapa sin gastar transacciones extra de FIRMS. |
+| `GET /api/wildfire` | Snapshot combinado de incendios/humo + `configStatus` + `geojson` para una localidad (consume feed provincial PBA) | `lat`/`lon` redondeados a **2 decimales** (default San Pedro) + `days` | `public, s-maxage=1200, stale-while-revalidate=7200` (`no-store` si `configStatus: "MISSING_CONFIG"`) | Misma frescura de 20 min alineada con las pasadas satelitales VIIRS NRT; no cachea `MISSING_CONFIG`. |
 | `GET /api/geocode` | Búsqueda de localidades AR priorizando PBA/CABA | `q` normalizada (trim, minúsculas, sin espacios duplicados) | `public, s-maxage=86400` | Los nombres y coordenadas de ciudades prácticamente no cambian; 24 h de caché. |
+| `GET /api/health` | Diagnóstico liviano sin secretos (`status`, `version`, `firmsConfigured`, `metUserAgentConfigured`) | Sin parámetros | `no-store` | Permite verificar configuración del BFF post-despliegue sin exponer claves ni cachear estado. |
 
 > **Regla sobre errores:** Ninguna respuesta HTTP `4xx` o `5xx` del BFF debe cachearse en CDN; todas las respuestas de error emiten `Cache-Control: no-store`.
 
 ### 5.2 Capa 2: Cliente PWA (`Workbox` + `localStorage`)
 
-1. **Shell de la aplicación (Service Worker / Workbox):** Estrategia *Precache* para HTML, JS, CSS, fuentes e iconos PWA generados por `vite-plugin-pwa`. Permite arranque instantáneo sin red.
+1. **Shell de la aplicación (Service Worker / Workbox):** Estrategia *Precache* (~473 KiB) para HTML, JS/CSS principales, `MapView` (tabla offline), manifiesto e iconos PWA generados por `vite-plugin-pwa`, con registro post-`load` (`registerSW()`) y *runtime caching* `NetworkFirst` (`alertaclima-api-v1`, timeout 6 s) para `/api/*`. Excluye explícitamente `maplibre-*.js` y `maplibre-*.css` del precaché inicial para no penalizar el arranque móvil; `MapView` importa `maplibre-gl` dinámicamente solo cuando hay conectividad.
 2. **Snapshots de dominio (`localStorage` con versionado de esquema `alertaclima:v1:*`):**
-   - Guarda por cada clave de ubicación (`lat2,lon2`) el último `WeatherSnapshot`, `AirQualitySnapshot`, `FloodRiskSnapshot` y `WildfireSnapshot` con su timestamp `fetchedAt`.
+   - Guarda por cada clave de ubicación (`lat2,lon2`) el último `WeatherSnapshot`, `AirQualitySnapshot`, `FloodRiskSnapshot` y `WildfireSnapshot` con su timestamp `savedAt`.
    - En modo online: patrón *stale-while-revalidate* en cliente (muestra último dato local si tiene menos de 2 h mientras busca en paralelo el dato fresco, señalizando discretamente la actualización).
    - En modo offline: muestra el último dato persistido independientemente de su antigüedad, acompañado de un banner visible con fecha y hora exacta en UTC-3.
    - Límite de retención: máximo 10 ubicaciones en caché (LRU) para mantener bajo uso de almacenamiento local (< 500 KB).
@@ -183,7 +185,7 @@ flowchart TB
     subgraph VERCEL_SG["Vercel Hobby (Despliegue Unificado · USD 0)"]
         STATIC["Static Assets CDN\n(dist/ · PWA React + Vite)"]
         EDGE["Vercel Edge Cache\n(s-maxage + SWR)"]
-        FN["Serverless Functions (Node.js)\n/api/weather, /api/flood,\n/api/wildfire, /api/geocode"]
+        FN["Serverless Functions (Node.js)\n/api/weather, /api/weather/air-quality,\n/api/flood, /api/wildfire, /api/wildfire/hotspots,\n/api/geocode, /api/health"]
         ENV["Environment Variables\nFIRMS_MAP_KEY, MET_USER_AGENT"]
     end
 

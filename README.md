@@ -3,7 +3,7 @@
 > **PWA personal de clima, calidad del aire/humo, riesgo de inundación e incendios para la Provincia de Buenos Aires (PBA)** — con ubicación inicial en **San Pedro** (`-33.6795, -59.6669`), arquitectura **USD 0** y fuentes abiertas verificadas.
 
 > [!IMPORTANT]
-> **Estado actual del proyecto:** **Fase 3 completada** (Base del MVP, núcleo compartido, proxy BFF con middleware local de Vite, frontend PWA, mapa MapLibre + OpenFreeMap, pruebas y CI). Lista para ejecutar la **Fase 4 – Verificación**.
+> **Estado actual del proyecto:** **MVP verificado (Fase 4 completada)** — Apto para despliegue en **Vercel Hobby (USD 0)**. Consultá los resultados reales de pruebas, cobertura, seguridad, Lighthouse y evidencias visuales en [`docs/informe-de-verificacion.md`](docs/informe-de-verificacion.md).
 
 ---
 
@@ -72,12 +72,13 @@ dev-tiempo/
   - [`10-devops-y-despliegue.md`](docs/10-devops-y-despliegue.md)
   - [`11-roadmap.md`](docs/11-roadmap.md)
   - [`12-accesibilidad-e-i18n.md`](docs/12-accesibilidad-e-i18n.md)
+  - [`informe-de-verificacion.md`](docs/informe-de-verificacion.md) *(Fase 4 — QA, seguridad, Lighthouse y guía de despliegue)*
 
 ---
 
 ## Arranque local rápido (`npm install && npm run dev`)
 
-El servidor de desarrollo de Vite incluye un middleware local para `/api/*` conectado a los mismos handlers Web (`Request`/`Response`) de `api/`, por lo que podés levantar frontend + BFF en un solo comando sin iniciar sesión en Vercel CLI:
+Tanto el servidor de desarrollo (`npm run dev`) como la vista previa de producción compilada (`npm run build && npm run preview`) incluyen un middleware local para `/api/*` conectado a los mismos handlers Web (`Request`/`Response`) de `api/`, por lo que podés levantar frontend + BFF en un solo comando sin iniciar sesión en Vercel CLI:
 
 ```bash
 cp .env.example .env.local
@@ -85,8 +86,10 @@ npm install
 npm run dev
 ```
 
-- **Frontend + `/api/*` local:** `http://localhost:5173` (también compatible con `npx vercel dev` en `http://localhost:3000`).
+- **Frontend + `/api/*` en desarrollo:** `http://localhost:5173` (también compatible con `npx vercel dev` en `http://localhost:3000`).
+- **Build de producción + PWA + Service Worker + CSP local:** `npm run build && npm run preview` (`http://localhost:4173`).
 - **Diagnóstico local sin secretos:** `GET /api/health`.
+- **Verificación de calidad:** `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run test:coverage` y `npm run test:e2e`.
 - Si `FIRMS_MAP_KEY` queda vacía en `.env.local`, `/api/wildfire` y `/api/wildfire/hotspots` degradan de forma tipada (`configStatus: "MISSING_CONFIG"`) sin interrumpir el resto de la aplicación.
 
 ## Configuración de variables de entorno

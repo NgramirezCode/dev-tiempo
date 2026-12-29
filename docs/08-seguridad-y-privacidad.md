@@ -1,6 +1,6 @@
 # 08 · Seguridad, Custodia de Secretos y Privacidad
 
-> **Estado del documento:** Aprobado para Fase 2  
+> **Estado del documento:** Sincronizado con MVP verificado (Fase 4)  
 > **Fecha:** 2026-12-29  
 > **Marco normativo de referencia:** Ley 25.326 de Protección de Datos Personales (República Argentina) y principios de privacidad por diseño del RGPD/GDPR (UE).
 
@@ -55,19 +55,22 @@ Todo endpoint en `api/` valida `URLSearchParams` con esquemas Zod antes de emiti
 - `X-Frame-Options: DENY`
 - `Permissions-Policy: geolocation=(self), camera=(), microphone=(), payment=()`
 - `Strict-Transport-Security: max-age=31536000; includeSubDomains` (aplicado sobre HTTPS en producción)
-- `Content-Security-Policy` (CSP estricta para PWA + MapLibre WebGL + OpenFreeMap):
+- `Content-Security-Policy` (CSP estricta verificada en navegador real para PWA + MapLibre WebGL + OpenFreeMap + Zod v4 `jitless: true`):
   - `default-src 'self'`
   - `script-src 'self'`
-  - `worker-src 'self' blob:` (requerido por Web Workers de MapLibre GL JS y Service Worker)
-  - `style-src 'self' 'unsafe-inline'` (o estilos compilados sin inline si se evita)
-  - `img-src 'self' data: blob:`
+  - `worker-src 'self' blob:` y `child-src 'self' blob:` (requeridos por Web Workers de MapLibre GL JS en Chromium/Firefox/Safari y Service Worker)
+  - `style-src 'self' 'unsafe-inline'`
+  - `img-src 'self' data: blob: https://tiles.openfreemap.org` (iconos locales, blobs WebGL, sprites PNG y teselas raster `ne2sr` de OpenFreeMap)
   - `connect-src 'self' https://tiles.openfreemap.org`
   - `font-src 'self' https://tiles.openfreemap.org`
+  - `object-src 'none'`
   - `frame-ancestors 'none'`
+  - `base-uri 'self'`
+  - `form-action 'self'`
 
 ### 4.2 Política CORS en `/api/*`
 - En despliegue unificado de Vercel (mismo origen), las peticiones de la PWA no requieren CORS abierto (`*`).
-- `api/_lib/cors.ts` permite explícitamente solo los orígenes listados en `ALLOWED_ORIGINS` (y mismo origen), respondiendo `403` o sin cabecera `Access-Control-Allow-Origin` para orígenes no autorizados, y aceptando únicamente métodos `GET` y `OPTIONS`.
+- `api/_lib/headers.ts` (`buildCorsHeaders` / `createOptionsResponse`) permite explícitamente solo los orígenes listados en `ALLOWED_ORIGINS` (y mismo origen), respondiendo con `Vary: Origin` sin cabecera `Access-Control-Allow-Origin` para orígenes no autorizados, y aceptando únicamente métodos `GET` y `OPTIONS`.
 
 ---
 
