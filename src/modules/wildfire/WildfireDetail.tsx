@@ -80,9 +80,13 @@ export function WildfireDetail({
 
       {/* Regla 30-30-30 */}
       <div>
-        <h3 style={{ marginBottom: '0.5rem' }}>
+        <h3 style={{ marginBottom: '0.25rem' }}>
           {MESSAGES_ES_AR.wildfire.rule303030} ({wildfire.rule303030.conditionsMet}/3 activas)
         </h3>
+        <p className="meta-text" style={{ marginBottom: '0.5rem' }}>
+          Valores correspondientes a la hora pico más desfavorable evaluada en las próximas 24 h
+          (co-ocurrencia horaria de temperatura, humedad y viento).
+        </p>
         <div className="rule-grid">
           <div className={`rule-pill ${wildfire.rule303030.tempOver30 ? 'rule-pill-active' : ''}`}>
             <span>Temperatura &gt; 30 °C</span>

@@ -189,7 +189,11 @@ export function WeatherOverview({
       {weather.hourly.length > 0 && (
         <section className="card" aria-labelledby="hourly-forecast-heading">
           <div className="card-header">
-            <h2 id="hourly-forecast-heading">{MESSAGES_ES_AR.weather.hourlyTitle}</h2>
+            <h2 id="hourly-forecast-heading">
+              {showFull48h && weather.hourly.length > 24
+                ? MESSAGES_ES_AR.weather.hourlyTitle48h
+                : MESSAGES_ES_AR.weather.hourlyTitle24h}
+            </h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <span className="meta-text">Deslizá horizontalmente</span>
               {weather.hourly.length > 24 && (

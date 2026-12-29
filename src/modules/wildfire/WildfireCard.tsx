@@ -78,7 +78,7 @@ export function WildfireCard({
           <span className="metric-value tabular-nums">
             {firmsDisabled
               ? 'Sin FIRMS'
-              : `${wildfire.nearbyCounts.within15kmTotal} (${wildfire.nearbyCounts.within15kmReliable} conf.)`}
+              : `${wildfire.nearbyCounts.within15kmTotal} (${wildfire.nearbyCounts.within15kmReliable} alta/nom.)`}
           </span>
         </div>
         <div className="metric-item">
@@ -89,6 +89,13 @@ export function WildfireCard({
         </div>
       </div>
 
+      {wildfire.nearbyCounts.nearestHotspotKm !== null && (
+        <div className="meta-text tabular-nums">
+          Foco más cercano:{' '}
+          <strong>{formatDistanceKm(wildfire.nearbyCounts.nearestHotspotKm)}</strong>
+        </div>
+      )}
+
       <div
         className="meta-text"
         style={{
@@ -96,13 +103,10 @@ export function WildfireCard({
           alignItems: 'center',
           justifyContent: 'space-between',
           width: '100%',
+          marginTop: 'auto',
         }}
       >
-        <span>
-          {wildfire.nearbyCounts.nearestHotspotKm !== null
-            ? `Foco más cercano: ${formatDistanceKm(wildfire.nearbyCounts.nearestHotspotKm)}`
-            : `Puntaje estimado: ${wildfire.score}/100`}
-        </span>
+        <span>Puntaje estimado: {wildfire.score}/100</span>
         <button
           type="button"
           className="card-stretched-btn"

@@ -66,6 +66,7 @@ export function FloodCard({ flood, loading, error, onOpenDetail, onRetry }: Floo
   const station = flood.primaryStation ?? null;
   const bluffZone = flood.topographicZones?.find((z) => z.zone === 'bluff_urban');
   const riverfrontZone = flood.topographicZones?.find((z) => z.zone === 'riverfront_lowland');
+  const islandsZone = flood.topographicZones?.find((z) => z.zone === 'delta_islands');
   const trendLabel = station ? TREND_SHORT_ES[station.trend] : '';
 
   return (
@@ -113,12 +114,18 @@ export function FloodCard({ flood, loading, error, onOpenDetail, onRetry }: Floo
         </div>
       </div>
 
-      {bluffZone && riverfrontZone && (
+      {bluffZone && riverfrontZone && islandsZone ? (
         <div className="meta-text">
-          Barranca (urbano): <strong>{RISK_LEVEL_LABELS_ES[bluffZone.level]}</strong> ·
-          Costanera/Islas: <strong>{RISK_LEVEL_LABELS_ES[riverfrontZone.level]}</strong>
+          Barranca: <strong>{RISK_LEVEL_LABELS_ES[bluffZone.level]}</strong> · Costanera:{' '}
+          <strong>{RISK_LEVEL_LABELS_ES[riverfrontZone.level]}</strong> · Islas:{' '}
+          <strong>{RISK_LEVEL_LABELS_ES[islandsZone.level]}</strong>
         </div>
-      )}
+      ) : bluffZone && riverfrontZone ? (
+        <div className="meta-text">
+          Barranca: <strong>{RISK_LEVEL_LABELS_ES[bluffZone.level]}</strong> · Costanera:{' '}
+          <strong>{RISK_LEVEL_LABELS_ES[riverfrontZone.level]}</strong>
+        </div>
+      ) : null}
 
       <div
         className="meta-text"
@@ -127,6 +134,7 @@ export function FloodCard({ flood, loading, error, onOpenDetail, onRetry }: Floo
           alignItems: 'center',
           justifyContent: 'space-between',
           width: '100%',
+          marginTop: 'auto',
         }}
       >
         <span>Puntaje estimado: {flood.score}/100</span>

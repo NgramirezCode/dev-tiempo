@@ -47,6 +47,19 @@ function statusToRiskLevel(status: HydrologyOfficialStatus) {
   return 'low' as const;
 }
 
+function getGaugeLabelTransform(pct: number): string {
+  if (pct <= 12) return 'translateX(0%)';
+  if (pct >= 88) return 'translateX(-90%)';
+  if (pct >= 82) return 'translateX(-68%)';
+  return 'translateX(-50%)';
+}
+
+function formatShortDayMonth(isoDate: string): string {
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}/${parts[1]}`;
+}
+
 export function FloodDetail({
   flood,
   error,
@@ -103,6 +116,23 @@ export function FloodDetail({
   const evacPct =
     station?.evacuationLevelM !== null && station?.evacuationLevelM !== undefined
       ? Math.min(98, Math.max(2, (station.evacuationLevelM / gaugeMaxM) * 100))
+      : null;
+
+  // Geometría del gráfico SVG GloFAS con márgenes de escala y fechas
+  const chartLeftPad = 56;
+  const chartRightPad = 10;
+  const chartTopPad = 16;
+  const chartPlotHeight = 92;
+  const chartBottomPad = 24;
+  const chartBarStep = 24;
+  const chartPlotWidth = Math.max(260, flood.dischargeSeries.length * chartBarStep);
+  const chartViewWidth = chartLeftPad + chartPlotWidth + chartRightPad;
+  const chartViewHeight = chartTopPad + chartPlotHeight + chartBottomPad;
+  const chartBaselineY = chartTopPad + chartPlotHeight;
+  const firstForecastIdx = flood.dischargeSeries.findIndex((pt) => pt.isForecast);
+  const p90LineY =
+    flood.fluvialMetrics.baselineP90M3s !== null
+      ? chartBaselineY - (flood.fluvialMetrics.baselineP90M3s / maxSeriesVal) * chartPlotHeight
       : null;
 
   return (
@@ -172,12 +202,33 @@ export function FloodDetail({
             </div>
           </div>
 
-          {/* Barra accesible de altura vs. cotas oficiales */}
+          {/* Barra accesible de altura vs. cotas oficiales (etiquetas ancladas a su marca porcentual) */}
           <div
             className="gauge-bar-wrap"
             role="img"
             aria-label={`Altura actual ${formatHeightM(station.heightM)} en ${station.name}; cota de alerta ${formatHeightM(station.alertLevelM)}, evacuación ${formatHeightM(station.evacuationLevelM)}`}
           >
+            {alertPct !== null && station.alertLevelM !== null && (
+              <div
+                className="gauge-label-rail gauge-label-rail-top tabular-nums"
+                aria-hidden="true"
+              >
+                <span
+                  className="gauge-threshold-label gauge-threshold-alert"
+                  style={{
+                    left: `${alertPct}%`,
+                    transform: getGaugeLabelTransform(alertPct),
+                  }}
+                >
+                  Alerta {formatHeightM(station.alertLevelM)}
+                </span>
+                <span
+                  className="gauge-threshold-stem gauge-threshold-stem-alert"
+                  style={{ left: `${alertPct}%` }}
+                />
+              </div>
+            )}
+
             <div className="gauge-bar-track">
               <div
                 className={`gauge-bar-fill gauge-fill-${statusToRiskLevel(station.officialStatus)}`}
@@ -198,14 +249,30 @@ export function FloodDetail({
                 />
               )}
             </div>
+
+            {evacPct !== null && station.evacuationLevelM !== null && (
+              <div
+                className="gauge-label-rail gauge-label-rail-bottom tabular-nums"
+                aria-hidden="true"
+              >
+                <span
+                  className="gauge-threshold-stem gauge-threshold-stem-evac"
+                  style={{ left: `${evacPct}%` }}
+                />
+                <span
+                  className="gauge-threshold-label gauge-threshold-evac"
+                  style={{
+                    left: `${evacPct}%`,
+                    transform: getGaugeLabelTransform(evacPct),
+                  }}
+                >
+                  Evac. {formatHeightM(station.evacuationLevelM)}
+                </span>
+              </div>
+            )}
+
             <div className="gauge-bar-legend meta-text tabular-nums">
-              <span>0,00 m</span>
-              {station.alertLevelM !== null && (
-                <span>Alerta: {formatHeightM(station.alertLevelM)}</span>
-              )}
-              {station.evacuationLevelM !== null && (
-                <span>Evac.: {formatHeightM(station.evacuationLevelM)}</span>
-              )}
+              <span>Escala: 0,00 m – {formatHeightM(gaugeMaxM)}</span>
               {station.zeroIgnM !== null && (
                 <span>Cero IGN: {formatNumberEsAr(station.zeroIgnM, 3)} m</span>
               )}
@@ -268,7 +335,7 @@ export function FloodDetail({
           <div className="topo-grid">
             {topoZones.map((zone) => (
               <div key={zone.zone} className="topo-card">
-                <div className="card-header">
+                <div className="topo-card-header">
                   <strong>{zone.labelEs}</strong>
                   <RiskBadge level={zone.level} />
                 </div>
@@ -352,7 +419,7 @@ export function FloodDetail({
           tabIndex={0}
           role="region"
           aria-labelledby={corridorCaptionId}
-          className="table-wrapper"
+          className="table-wrapper table-wrapper-corridor"
         >
           <table className="data-table stations-table tabular-nums">
             <caption id={corridorCaptionId}>
@@ -376,7 +443,7 @@ export function FloodDetail({
                 >
                   <th scope="row">
                     {st.name}
-                    {st.role === 'primary' ? ' (Local)' : ''}
+                    {st.role === 'primary' && <span className="station-local-pill">Local</span>}
                   </th>
                   <td>
                     <strong>{formatHeightM(st.heightM)}</strong>
@@ -407,26 +474,110 @@ export function FloodDetail({
           <svg
             role="img"
             aria-label="Evolución del caudal fluvial modelado GloFAS de los últimos 7 días y próximos 14 días"
-            viewBox={`0 0 ${Math.max(320, flood.dischargeSeries.length * 24)} 120`}
-            style={{ width: '100%', height: '120px', display: 'block' }}
+            viewBox={`0 0 ${chartViewWidth} ${chartViewHeight}`}
+            style={{ width: '100%', height: 'auto', maxHeight: '165px', display: 'block' }}
           >
             <title>Tendencia de caudal fluvial modelado GloFAS (m³/s)</title>
-            {flood.fluvialMetrics.baselineP90M3s !== null && (
+
+            {/* Ejes y marcas mínimas de escala Y (m³/s) */}
+            <line
+              x1={chartLeftPad}
+              x2={chartLeftPad + chartPlotWidth}
+              y1={chartBaselineY}
+              y2={chartBaselineY}
+              stroke="var(--border)"
+              strokeWidth="1"
+            />
+            <line
+              x1={chartLeftPad}
+              x2={chartLeftPad + chartPlotWidth}
+              y1={chartTopPad}
+              y2={chartTopPad}
+              stroke="var(--border-subtle)"
+              strokeDasharray="2 3"
+              strokeWidth="1"
+            />
+            <text
+              x={chartLeftPad - 6}
+              y={chartTopPad + 4}
+              textAnchor="end"
+              fontSize="10"
+              fill="var(--text-secondary)"
+            >
+              {formatNumberEsAr(Math.round(maxSeriesVal), 0)}
+            </text>
+            <text
+              x={chartLeftPad - 6}
+              y={chartBaselineY + 3}
+              textAnchor="end"
+              fontSize="10"
+              fill="var(--text-secondary)"
+            >
+              0
+            </text>
+            <text
+              x={chartLeftPad - 6}
+              y={chartTopPad + chartPlotHeight / 2 + 3}
+              textAnchor="end"
+              fontSize="9"
+              fill="var(--text-secondary)"
+            >
+              m³/s
+            </text>
+
+            {/* Referencia p90 de 5 años */}
+            {p90LineY !== null && (
+              <>
+                <line
+                  x1={chartLeftPad}
+                  x2={chartLeftPad + chartPlotWidth}
+                  y1={p90LineY}
+                  y2={p90LineY}
+                  stroke="var(--risk-high-border)"
+                  strokeDasharray="4 4"
+                  strokeWidth="1.5"
+                />
+                <rect
+                  x={chartLeftPad + chartPlotWidth - 28}
+                  y={Math.max(chartTopPad, p90LineY - 14)}
+                  width="28"
+                  height="14"
+                  rx="3"
+                  fill="var(--surface)"
+                  stroke="var(--risk-high-border)"
+                  strokeWidth="1"
+                />
+                <text
+                  x={chartLeftPad + chartPlotWidth - 14}
+                  y={Math.max(chartTopPad + 10, p90LineY - 4)}
+                  textAnchor="middle"
+                  fontSize="9.5"
+                  fontWeight="700"
+                  fill="var(--risk-high-fg)"
+                >
+                  p90
+                </text>
+              </>
+            )}
+
+            {/* Separador entre observado y pronóstico */}
+            {firstForecastIdx > 0 && (
               <line
-                x1="0"
-                x2={Math.max(320, flood.dischargeSeries.length * 24)}
-                y1={105 - (flood.fluvialMetrics.baselineP90M3s / maxSeriesVal) * 90}
-                y2={105 - (flood.fluvialMetrics.baselineP90M3s / maxSeriesVal) * 90}
-                stroke="var(--risk-high-border)"
-                strokeDasharray="4 4"
-                strokeWidth="1.5"
+                x1={chartLeftPad + firstForecastIdx * chartBarStep}
+                x2={chartLeftPad + firstForecastIdx * chartBarStep}
+                y1={chartTopPad}
+                y2={chartBaselineY}
+                stroke="var(--border)"
+                strokeDasharray="2 2"
+                strokeWidth="1"
               />
             )}
+
             {flood.dischargeSeries.map((pt, i) => {
               const val = pt.dischargeM3s ?? 0;
-              const barHeight = Math.max(2, (val / maxSeriesVal) * 90);
-              const x = i * 24 + 4;
-              const y = 105 - barHeight;
+              const barHeight = Math.max(2, (val / maxSeriesVal) * chartPlotHeight);
+              const x = chartLeftPad + i * chartBarStep + 4;
+              const y = chartBaselineY - barHeight;
               return (
                 <rect
                   key={pt.date}
@@ -444,6 +595,44 @@ export function FloodDetail({
                 </rect>
               );
             })}
+
+            {/* Etiquetas mínimas de fechas en eje X */}
+            {flood.dischargeSeries[0] && (
+              <text
+                x={chartLeftPad + 4}
+                y={chartBaselineY + 15}
+                textAnchor="start"
+                fontSize="10"
+                fill="var(--text-secondary)"
+              >
+                {formatShortDayMonth(flood.dischargeSeries[0].date)}
+              </text>
+            )}
+            {firstForecastIdx > 1 &&
+              firstForecastIdx < flood.dischargeSeries.length - 2 &&
+              flood.dischargeSeries[firstForecastIdx] && (
+                <text
+                  x={chartLeftPad + firstForecastIdx * chartBarStep + 12}
+                  y={chartBaselineY + 15}
+                  textAnchor="middle"
+                  fontSize="10"
+                  fontWeight="600"
+                  fill="var(--text-primary)"
+                >
+                  {formatShortDayMonth(flood.dischargeSeries[firstForecastIdx].date)}
+                </text>
+              )}
+            {flood.dischargeSeries.length > 1 && (
+              <text
+                x={chartLeftPad + (flood.dischargeSeries.length - 1) * chartBarStep + 20}
+                y={chartBaselineY + 15}
+                textAnchor="end"
+                fontSize="10"
+                fill="var(--text-secondary)"
+              >
+                {formatShortDayMonth(flood.dischargeSeries[flood.dischargeSeries.length - 1]!.date)}
+              </text>
+            )}
           </svg>
           <figcaption className="meta-text" style={{ marginTop: '4px' }}>
             Tendencia de cuenca (GloFAS 5 km): últimos 7 días (gris) y pronóstico 14 días (azul) ·

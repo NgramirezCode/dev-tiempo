@@ -835,7 +835,54 @@ select {
 .gauge-bar-wrap {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
+}
+
+.gauge-label-rail {
+  position: relative;
+  width: 100%;
+  height: 22px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.gauge-threshold-label {
+  position: absolute;
+  white-space: nowrap;
+}
+
+.gauge-label-rail-top .gauge-threshold-label {
+  top: 0;
+}
+
+.gauge-label-rail-bottom .gauge-threshold-label {
+  bottom: 0;
+}
+
+.gauge-threshold-alert {
+  color: var(--risk-high-fg);
+}
+
+.gauge-threshold-evac {
+  color: var(--risk-very-high-fg);
+}
+
+.gauge-threshold-stem {
+  position: absolute;
+  width: 2px;
+  height: 6px;
+  transform: translateX(-50%);
+}
+
+.gauge-threshold-stem-alert {
+  bottom: 0;
+  background-color: var(--risk-high-border);
+}
+
+.gauge-threshold-stem-evac {
+  top: 0;
+  background-color: var(--risk-very-high-border);
 }
 
 .gauge-bar-track {
@@ -890,18 +937,13 @@ select {
   flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--space-2);
+  margin-top: 4px;
 }
 
 .topo-grid {
   display: grid;
   grid-template-columns: 1fr;
   gap: var(--space-2);
-}
-
-@media (min-width: 720px) {
-  .topo-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 
 .topo-card {
@@ -914,6 +956,39 @@ select {
   gap: var(--space-1);
 }
 
+.topo-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: nowrap;
+}
+
+.topo-card-header > strong {
+  min-inline-size: 0;
+  line-height: 1.3;
+}
+
+.topo-card-header .risk-badge {
+  flex-shrink: 0;
+}
+
+@media (min-width: 720px) {
+  .topo-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: auto auto 1fr;
+    row-gap: var(--space-1);
+    column-gap: var(--space-2);
+  }
+
+  .topo-card {
+    grid-row: 1 / span 3;
+    display: grid;
+    grid-template-rows: subgrid;
+    align-items: start;
+  }
+}
+
 .stations-table {
   --label-2: 'Altura';
   --label-3: 'Var. 24 h';
@@ -924,6 +999,24 @@ select {
 
 .station-row-primary {
   background-color: var(--info-bg);
+  color: var(--info-fg);
+}
+
+.station-row-primary th:first-child {
+  box-shadow: inset 4px 0 0 var(--primary);
+}
+
+.station-local-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--info-border);
+  background-color: var(--surface);
+  color: var(--info-fg);
+  font-size: 0.72rem;
+  font-weight: 700;
+  vertical-align: middle;
 }
 
 .map-canvas {
@@ -934,10 +1027,30 @@ select {
 .map-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-4);
   font-size: 0.8125rem;
   color: var(--text-secondary);
   align-items: center;
+}
+
+.map-legend-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.map-legend-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-primary);
+}
+
+.map-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .legend-dot {
@@ -945,8 +1058,24 @@ select {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  margin-right: 4px;
-  vertical-align: middle;
+  border: 1.5px solid var(--surface);
+  box-shadow: 0 0 0 1px var(--border);
+  flex-shrink: 0;
+}
+
+.legend-swatch-svg {
+  display: inline-block;
+  flex-shrink: 0;
+  color: var(--text-primary);
+}
+
+.legend-ring {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px dashed var(--primary);
+  flex-shrink: 0;
 }
 
 /* Tabla responsiva accesible (Modern Web Guidance: container queries + sticky headers) */
@@ -957,6 +1086,10 @@ select {
   container-type: inline-size;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
+}
+
+.table-wrapper-corridor {
+  max-block-size: min(760px, 88vh);
 }
 
 .data-table {
