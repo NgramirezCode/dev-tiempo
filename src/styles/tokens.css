@@ -60,6 +60,12 @@
   --info-fg: #0c4a6e;
   --info-border: #0284c7;
 
+  /* Estados hidrométricos en mapa INA/PNA (WCAG AA claro/oscuro) */
+  --station-normal: #0284c7;
+  --station-low-water: #6d28d9;
+  --station-alert: #ea580c;
+  --station-evacuation: #dc2626;
+
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
   --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.08);
   --backdrop: rgba(15, 23, 42, 0.55);
@@ -102,6 +108,11 @@
     --info-bg: #082f49;
     --info-fg: #bae6fd;
     --info-border: #38bdf8;
+
+    --station-normal: #0284c7;
+    --station-low-water: #8b5cf6;
+    --station-alert: #ea580c;
+    --station-evacuation: #dc2626;
 
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
     --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.45);
@@ -147,6 +158,11 @@
   --info-bg: #082f49;
   --info-fg: #bae6fd;
   --info-border: #38bdf8;
+
+  --station-normal: #0284c7;
+  --station-low-water: #8b5cf6;
+  --station-alert: #ea580c;
+  --station-evacuation: #dc2626;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.45);

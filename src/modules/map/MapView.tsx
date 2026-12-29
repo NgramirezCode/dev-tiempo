@@ -60,12 +60,31 @@ const STATION_TREND_LABELS_ES: Record<HydrologyTrend, string> = {
   unknown: 'Sin tendencia',
 };
 
-const STATION_STATUS_COLORS: Record<Exclude<HydrologyOfficialStatus, 'unknown'>, string> = {
+export const STATION_STATUS_COLORS_LIGHT: Record<
+  Exclude<HydrologyOfficialStatus, 'unknown'>,
+  string
+> = {
   normal: '#0284C7',
-  low_water: '#D97706',
+  low_water: '#6D28D9',
   alert: '#EA580C',
   evacuation: '#DC2626',
 };
+
+export const STATION_STATUS_COLORS_DARK: Record<
+  Exclude<HydrologyOfficialStatus, 'unknown'>,
+  string
+> = {
+  normal: '#0284C7',
+  low_water: '#8B5CF6',
+  alert: '#EA580C',
+  evacuation: '#DC2626',
+};
+
+export function getStationStatusColors(
+  resolvedTheme: 'light' | 'dark',
+): Record<Exclude<HydrologyOfficialStatus, 'unknown'>, string> {
+  return resolvedTheme === 'dark' ? STATION_STATUS_COLORS_DARK : STATION_STATUS_COLORS_LIGHT;
+}
 
 function drawRoundedRectPath(
   ctx: CanvasRenderingContext2D,
@@ -188,14 +207,22 @@ function createLocationPinImage(isDark: boolean): ImageData | null {
   return ctx.getImageData(0, 0, w, h);
 }
 
-function StationLegendSwatch({ color }: { color: string }) {
+function StationLegendSwatch({
+  color,
+  status,
+}: {
+  color: string;
+  status: Exclude<HydrologyOfficialStatus, 'unknown'>;
+}) {
   return (
     <svg
       width="15"
       height="15"
       viewBox="0 0 20 20"
       aria-hidden="true"
-      className="legend-swatch-svg"
+      className={`legend-swatch-svg legend-swatch-station-${status}`}
+      data-station-status={status}
+      data-station-color={color}
     >
       <rect
         x="2"
@@ -511,6 +538,7 @@ export default function MapView({
 
   const effectiveTableMode = viewMode === 'table' || mapFailed || !isOnline;
   const styleUrl = resolvedTheme === 'dark' ? MAP_STYLE_DARK : MAP_STYLE_LIGHT;
+  const stationStatusColors = getStationStatusColors(resolvedTheme);
 
   // Inicialización y sincronización diferida de MapLibre GL JS + OpenFreeMap (no se descarga en modo tabla/offline)
   useEffect(() => {
@@ -568,7 +596,7 @@ export default function MapView({
         for (const st of stationStatuses) {
           const iconId = `ina-station-${st}`;
           if (!map.hasImage(iconId)) {
-            const img = createStationMarkerImage(STATION_STATUS_COLORS[st], isDark);
+            const img = createStationMarkerImage(stationStatusColors[st], isDark);
             if (img) {
               map.addImage(iconId, img, { pixelRatio: 2 });
             }
@@ -782,7 +810,7 @@ export default function MapView({
       mapRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [effectiveTableMode, styleUrl]);
+  }, [effectiveTableMode, styleUrl, resolvedTheme]);
 
   // Actualizar datos y visibilidad de capas cuando cambian filtros o ubicación sin recrear el mapa
   useEffect(() => {
@@ -1113,19 +1141,22 @@ export default function MapView({
                     <strong>Estaciones INA/PNA (cuadrado con onda):</strong>
                   </span>
                   <span className="map-legend-item">
-                    <StationLegendSwatch color={STATION_STATUS_COLORS.normal} />
+                    <StationLegendSwatch status="normal" color={stationStatusColors.normal} />
                     Normal
                   </span>
                   <span className="map-legend-item">
-                    <StationLegendSwatch color={STATION_STATUS_COLORS.low_water} />
+                    <StationLegendSwatch status="low_water" color={stationStatusColors.low_water} />
                     Aguas bajas
                   </span>
                   <span className="map-legend-item">
-                    <StationLegendSwatch color={STATION_STATUS_COLORS.alert} />
+                    <StationLegendSwatch status="alert" color={stationStatusColors.alert} />
                     Alerta
                   </span>
                   <span className="map-legend-item">
-                    <StationLegendSwatch color={STATION_STATUS_COLORS.evacuation} />
+                    <StationLegendSwatch
+                      status="evacuation"
+                      color={stationStatusColors.evacuation}
+                    />
                     Evacuación
                   </span>
                 </div>

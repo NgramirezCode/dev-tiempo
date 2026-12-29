@@ -726,9 +726,34 @@ select {
   background-color: var(--surface-subtle);
 }
 
+.glofas-p90-pill-bg {
+  fill: var(--risk-high-bg);
+  stroke: var(--risk-high-border);
+  stroke-width: 1.25;
+}
+
+.glofas-p90-pill-text {
+  fill: var(--risk-high-fg);
+}
+
 /* Avisos estimados */
 .alert-card {
   border-left-width: 4px;
+}
+
+.alert-official-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.alert-official-link {
+  color: inherit;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 28px;
 }
 
 .alert-kind-tag {
@@ -989,14 +1014,6 @@ select {
   }
 }
 
-.stations-table {
-  --label-2: 'Altura';
-  --label-3: 'Var. 24 h';
-  --label-4: 'Alerta / Evac.';
-  --label-5: 'Estado';
-  --label-6: 'Lectura (UTC-3)';
-}
-
 .station-row-primary {
   background-color: var(--info-bg);
   color: var(--info-fg);
@@ -1061,12 +1078,14 @@ select {
   border: 1.5px solid var(--surface);
   box-shadow: 0 0 0 1px var(--border);
   flex-shrink: 0;
+  forced-color-adjust: none;
 }
 
 .legend-swatch-svg {
   display: inline-block;
   flex-shrink: 0;
   color: var(--text-primary);
+  forced-color-adjust: none;
 }
 
 .legend-ring {
@@ -1102,6 +1121,14 @@ select {
   --label-4: 'FRP (MW)';
   --label-5: 'Satélite';
   --label-6: 'Pasada (UTC-3)';
+}
+
+.data-table.stations-table {
+  --label-2: 'Altura';
+  --label-3: 'Var. 24 h';
+  --label-4: 'Alerta / Evac.';
+  --label-5: 'Estado';
+  --label-6: 'Lectura (UTC-3)';
 }
 
 .data-table caption {

@@ -118,9 +118,9 @@ export function FloodDetail({
       ? Math.min(98, Math.max(2, (station.evacuationLevelM / gaugeMaxM) * 100))
       : null;
 
-  // Geometría del gráfico SVG GloFAS con márgenes de escala y fechas
+  // Geometría del gráfico SVG GloFAS con márgenes de escala, fechas y margen derecho dedicado para píldora p90
   const chartLeftPad = 56;
-  const chartRightPad = 10;
+  const chartRightPad = 44;
   const chartTopPad = 16;
   const chartPlotHeight = 92;
   const chartBottomPad = 24;
@@ -133,6 +133,16 @@ export function FloodDetail({
   const p90LineY =
     flood.fluvialMetrics.baselineP90M3s !== null
       ? chartBaselineY - (flood.fluvialMetrics.baselineP90M3s / maxSeriesVal) * chartPlotHeight
+      : null;
+  const p90PillWidth = 34;
+  const p90PillHeight = 16;
+  const p90PillX = chartLeftPad + chartPlotWidth + 6;
+  const p90PillY =
+    p90LineY !== null
+      ? Math.min(
+          chartBaselineY - p90PillHeight,
+          Math.max(chartTopPad - 4, p90LineY - p90PillHeight / 2),
+        )
       : null;
 
   return (
@@ -472,6 +482,7 @@ export function FloodDetail({
       {flood.dischargeSeries.length > 0 && flood.fluvialMetrics.baselineP50M3s !== null && (
         <figure className="chart-box">
           <svg
+            data-testid="glofas-chart"
             role="img"
             aria-label="Evolución del caudal fluvial modelado GloFAS de los últimos 7 días y próximos 14 días"
             viewBox={`0 0 ${chartViewWidth} ${chartViewHeight}`}
@@ -525,39 +536,17 @@ export function FloodDetail({
               m³/s
             </text>
 
-            {/* Referencia p90 de 5 años */}
+            {/* Línea de referencia p90 de 5 años (conectada a la píldora fuera del área de barras) */}
             {p90LineY !== null && (
-              <>
-                <line
-                  x1={chartLeftPad}
-                  x2={chartLeftPad + chartPlotWidth}
-                  y1={p90LineY}
-                  y2={p90LineY}
-                  stroke="var(--risk-high-border)"
-                  strokeDasharray="4 4"
-                  strokeWidth="1.5"
-                />
-                <rect
-                  x={chartLeftPad + chartPlotWidth - 28}
-                  y={Math.max(chartTopPad, p90LineY - 14)}
-                  width="28"
-                  height="14"
-                  rx="3"
-                  fill="var(--surface)"
-                  stroke="var(--risk-high-border)"
-                  strokeWidth="1"
-                />
-                <text
-                  x={chartLeftPad + chartPlotWidth - 14}
-                  y={Math.max(chartTopPad + 10, p90LineY - 4)}
-                  textAnchor="middle"
-                  fontSize="9.5"
-                  fontWeight="700"
-                  fill="var(--risk-high-fg)"
-                >
-                  p90
-                </text>
-              </>
+              <line
+                x1={chartLeftPad}
+                x2={p90PillX}
+                y1={p90LineY}
+                y2={p90LineY}
+                stroke="var(--risk-high-border)"
+                strokeDasharray="4 4"
+                strokeWidth="1.5"
+              />
             )}
 
             {/* Separador entre observado y pronóstico */}
@@ -581,6 +570,8 @@ export function FloodDetail({
               return (
                 <rect
                   key={pt.date}
+                  className="glofas-bar"
+                  data-testid="glofas-bar"
                   x={x}
                   y={y}
                   width="16"
@@ -595,6 +586,30 @@ export function FloodDetail({
                 </rect>
               );
             })}
+
+            {/* Píldora p90 en margen derecho reservado (fuera de las barras, alto contraste WCAG AA) */}
+            {p90PillY !== null && (
+              <g className="glofas-p90-pill" data-testid="glofas-p90-pill">
+                <rect
+                  className="glofas-p90-pill-bg"
+                  x={p90PillX}
+                  y={p90PillY}
+                  width={p90PillWidth}
+                  height={p90PillHeight}
+                  rx="4"
+                />
+                <text
+                  className="glofas-p90-pill-text"
+                  x={p90PillX + p90PillWidth / 2}
+                  y={p90PillY + p90PillHeight / 2 + 3.25}
+                  textAnchor="middle"
+                  fontSize="9.5"
+                  fontWeight="700"
+                >
+                  p90
+                </text>
+              </g>
+            )}
 
             {/* Etiquetas mínimas de fechas en eje X */}
             {flood.dischargeSeries[0] && (
