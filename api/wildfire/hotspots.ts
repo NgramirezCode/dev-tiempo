@@ -1,0 +1,72 @@
+import { CACHE_POLICIES } from '@shared/constants/cache';
+import { WildfireDaysSchema } from '@shared/schemas/common';
+import { fetchNasaFirmsPbaFeed } from '../_lib/adapters/nasaFirms';
+import { readServerEnv, type RawEnvSource } from '../_lib/env';
+import { BffError, createErrorResponse } from '../_lib/errors';
+import { createJsonResponse, createOptionsResponse } from '../_lib/headers';
+import { logBffEvent } from '../_lib/logger';
+
+export async function handleWildfireHotspotsRequest(
+  request: Request,
+  envSource?: RawEnvSource,
+  fetchImpl?: typeof fetch,
+): Promise<Response> {
+  const startedAt = Date.now();
+  const env = readServerEnv(envSource);
+
+  try {
+    const url = new URL(request.url);
+    const rawDays = url.searchParams.get('days');
+    const parsedDays = WildfireDaysSchema.safeParse(rawDays ?? 2);
+    if (!parsedDays.success) {
+      throw new BffError({
+        code: 'INVALID_PARAMS',
+        message: 'Invalid days parameter (must be 1 or 2)',
+        userMessage: 'La ventana temporal de focos debe ser de 1 o 2 días (24 h o 48 h).',
+        httpStatus: 400,
+        retryable: false,
+      });
+    }
+
+    const feed = await fetchNasaFirmsPbaFeed(parsedDays.data, env, { fetchImpl });
+
+    logBffEvent(
+      {
+        route: '/api/wildfire/hotspots',
+        status: 200,
+        upstream: 'nasa-firms-viirs',
+        latencyMs: Date.now() - startedAt,
+        note: feed.configStatus === 'MISSING_CONFIG' ? 'MISSING_CONFIG' : undefined,
+      },
+      env.firmsMapKey,
+    );
+
+    return createJsonResponse(request, feed, {
+      status: 200,
+      cachePolicy: feed.configStatus === 'OK' ? CACHE_POLICIES.wildfire : null,
+      noStore: feed.configStatus === 'MISSING_CONFIG',
+      env,
+    });
+  } catch (err) {
+    const bffErr = err instanceof BffError ? err : undefined;
+    logBffEvent(
+      {
+        route: '/api/wildfire/hotspots',
+        status: bffErr?.httpStatus ?? 500,
+        upstream: bffErr?.source ?? 'nasa-firms-viirs',
+        latencyMs: Date.now() - startedAt,
+        errorCode: bffErr?.code ?? 'INTERNAL_ERROR',
+      },
+      env.firmsMapKey,
+    );
+    return createErrorResponse(request, err, env);
+  }
+}
+
+export async function GET(request: Request): Promise<Response> {
+  return handleWildfireHotspotsRequest(request);
+}
+
+export async function OPTIONS(request: Request): Promise<Response> {
+  return createOptionsResponse(request, readServerEnv());
+}
