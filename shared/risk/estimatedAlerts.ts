@@ -52,8 +52,18 @@ export function generateEstimatedAlerts(input: EstimatedAlertsInput): AlertItem[
   if (input.weather) {
     const next24h = input.weather.hourly.slice(0, 24);
     const today = input.weather.daily[0];
-    const tomorrow = input.weather.daily[1];
     const effectiveUntil = next24h[next24h.length - 1]?.time ?? null;
+
+    // Ráfagas estrictamente dentro de la ventana de 24 h (usa serie horaria cuando existe; nunca lee daily[1] completo)
+    const hasHourlyGusts = next24h.some(
+      (h) => h.windGustsKmh !== null && h.windGustsKmh !== undefined,
+    );
+    const maxGusts24h = hasHourlyGusts
+      ? Math.max(
+          input.weather.current.windGustsKmh ?? 0,
+          ...next24h.map((h) => h.windGustsKmh ?? 0),
+        )
+      : Math.max(input.weather.current.windGustsKmh ?? 0, today?.windGustsMaxKmh ?? 0);
 
     // 1. Tormenta eléctrica / granizo (WMO 95, 96, 97, 99)
     const observedWmoCodes = [
@@ -68,8 +78,13 @@ export function generateEstimatedAlerts(input: EstimatedAlertsInput): AlertItem[
     const hasHighStorm = observedWmoCodes.some((c) =>
       thresholds.thunderstormHighWmoCodes.includes(c),
     );
+    const hasStorm = hasVeryHighStorm || hasHighStorm;
+    const mergeModerateGustsIntoStorm =
+      hasStorm &&
+      maxGusts24h >= thresholds.windGustModerateKmh &&
+      maxGusts24h < thresholds.windGustHighKmh;
 
-    if (hasVeryHighStorm || hasHighStorm) {
+    if (hasStorm) {
       const severity: RiskLevel = hasVeryHighStorm ? 'very_high' : 'high';
       const maxCode = Math.max(
         ...observedWmoCodes.filter(
@@ -78,6 +93,13 @@ export function generateEstimatedAlerts(input: EstimatedAlertsInput): AlertItem[
             thresholds.thunderstormVeryHighWmoCodes.includes(c),
         ),
       );
+      const stormTriggers = [`Código meteorológico WMO ${maxCode} en ventana de 24 h`];
+      if (mergeModerateGustsIntoStorm) {
+        stormTriggers.push(
+          `Ráfagas asociadas de hasta ${formatNumberEsAr(maxGusts24h, 0)} km/h en próximas 24 h`,
+        );
+      }
+
       alerts.push({
         id: `est-weather-storm-${input.locationId}`,
         domain: 'weather',
@@ -86,13 +108,17 @@ export function generateEstimatedAlerts(input: EstimatedAlertsInput): AlertItem[
         title: hasVeryHighStorm
           ? 'Tormenta eléctrica fuerte o con granizo'
           : 'Probabilidad de tormenta eléctrica en próximas 24 h',
-        summary: `El pronóstico señala actividad eléctrica (código WMO ${maxCode}) para las próximas horas. Verificá avisos oficiales en el SMN.`,
+        summary: `El pronóstico señala actividad eléctrica (código WMO ${maxCode})${
+          mergeModerateGustsIntoStorm
+            ? ` acompañada de ráfagas de hasta ${formatNumberEsAr(maxGusts24h, 0)} km/h`
+            : ''
+        } para las próximas horas. Verificá avisos oficiales en el SMN.`,
         recommendations: [
           'Evitar actividades al aire libre y permanecer en lugares cerrados durante descargas eléctricas.',
           'Asegurar objetos sueltos en patios, balcones y embarcaciones.',
           'No circular por calles anegadas ni refugiarse bajo árboles aislados.',
         ],
-        triggeredBy: [`Código meteorológico WMO ${maxCode} en ventana de 24 h`],
+        triggeredBy: stormTriggers,
         effectiveFrom: input.weather.current.time,
         effectiveUntil,
         locationId: input.locationId,
@@ -101,26 +127,26 @@ export function generateEstimatedAlerts(input: EstimatedAlertsInput): AlertItem[
       });
     }
 
-    // 2. Ráfagas fuertes (>= 60 km/h o >= 80 km/h)
-    const maxGusts = Math.max(
-      input.weather.current.windGustsKmh ?? 0,
-      today?.windGustsMaxKmh ?? 0,
-      tomorrow?.windGustsMaxKmh ?? 0,
-    );
-    if (maxGusts >= thresholds.windGustModerateKmh) {
-      const severity: RiskLevel = maxGusts >= thresholds.windGustHighKmh ? 'high' : 'moderate';
+    // 2. Ráfagas fuertes en ventana de 24 h (independiente si no hay tormenta o si >= 80 km/h)
+    if (
+      maxGusts24h >= thresholds.windGustModerateKmh &&
+      (!hasStorm || maxGusts24h >= thresholds.windGustHighKmh)
+    ) {
+      const severity: RiskLevel = maxGusts24h >= thresholds.windGustHighKmh ? 'high' : 'moderate';
       alerts.push({
         id: `est-weather-wind-${input.locationId}`,
         domain: 'weather',
         severity,
         kind: 'estimated_advisory',
         title: severity === 'high' ? 'Ráfagas muy fuertes de viento' : 'Ráfagas fuertes de viento',
-        summary: `Se estiman ráfagas de hasta ${formatNumberEsAr(maxGusts, 0)} km/h. Precaución en rutas, arbolado y zona costera.`,
+        summary: `Se estiman ráfagas de hasta ${formatNumberEsAr(maxGusts24h, 0)} km/h en las próximas 24 h. Precaución en rutas, arbolado y zona costera.`,
         recommendations: [
           'Asegurar toldos, macetas, chapas y elementos livianos al aire libre.',
           'Extremar precaución al conducir en rutas abiertas (Ruta 9 / caminos rurales) y actividades náuticas.',
         ],
-        triggeredBy: [`Ráfagas máximas estimadas de ${formatNumberEsAr(maxGusts, 0)} km/h`],
+        triggeredBy: [
+          `Ráfagas máximas estimadas de ${formatNumberEsAr(maxGusts24h, 0)} km/h (24 h)`,
+        ],
         effectiveFrom: input.weather.current.time,
         effectiveUntil,
         locationId: input.locationId,
@@ -129,7 +155,7 @@ export function generateEstimatedAlerts(input: EstimatedAlertsInput): AlertItem[
       });
     }
 
-    // 3. Calor extremo (Tmax >= 35 °C o sensación térmica >= 38 °C)
+    // 3. Calor extremo (Tmax >= 35 °C o sensación térmica >= 38 °C; muy alto >= 40 °C o ST >= 43 °C)
     const maxTemp = Math.max(
       input.weather.current.temperatureC,
       today?.temperatureMaxC ?? -Infinity,
@@ -139,7 +165,7 @@ export function generateEstimatedAlerts(input: EstimatedAlertsInput): AlertItem[
 
     if (maxTemp >= thresholds.heatHighTempC || apparent >= thresholds.heatHighApparentC) {
       const severity: RiskLevel =
-        maxTemp >= thresholds.heatVeryHighTempC || apparent >= thresholds.heatVeryHighTempC
+        maxTemp >= thresholds.heatVeryHighTempC || apparent >= thresholds.heatVeryHighApparentC
           ? 'very_high'
           : 'high';
       alerts.push({
@@ -228,37 +254,7 @@ export function generateEstimatedAlerts(input: EstimatedAlertsInput): AlertItem[
     });
   }
 
-  // 6. Riesgo de incendio Alto / Muy Alto
-  if (input.wildfire && (input.wildfire.level === 'high' || input.wildfire.level === 'very_high')) {
-    const levelLabel = RISK_LEVEL_LABELS_ES[input.wildfire.level];
-    const nearest = input.wildfire.nearbyCounts.nearestHotspotKm;
-    alerts.push({
-      id: `est-wildfire-${input.locationId}`,
-      domain: 'wildfire',
-      severity: input.wildfire.level,
-      kind: 'estimated_advisory',
-      title: `Riesgo ${levelLabel.toLowerCase()} estimado de incendios y humo`,
-      summary: `Puntaje determinístico ${input.wildfire.score}/100${
-        nearest !== null ? ` · foco satelital más cercano a ${formatDistanceKm(nearest)}` : ''
-      }.`,
-      recommendations: [
-        'No realizar quemas de pastizales, podas ni fogatas al aire libre.',
-        'Ante columnas de humo visibles o fuego descontrolado, comunicarse de inmediato con Bomberos (100).',
-        'Precaución por posible reducción de visibilidad en rutas (Ruta 9 / accesos ribereños).',
-      ],
-      triggeredBy:
-        input.wildfire.factors.length > 0
-          ? input.wildfire.factors.slice(0, 3).map((f) => `${f.label}: ${f.valueFormatted}`)
-          : [`Nivel de riesgo de incendio: ${levelLabel}`],
-      effectiveFrom: input.wildfire.generatedAt,
-      effectiveUntil: null,
-      locationId: input.locationId,
-      officialReference: OFFICIAL_SMN_REFERENCE,
-      attribution,
-    });
-  }
-
-  // 7. Humo / Calidad del aire elevada (US AQI >= 101 o PM2.5 >= 35.5)
+  // 6 y 7. Evaluar humo / aire degradado primero para evitar duplicar con aviso de incendio si es humo puro
   const usAqi = input.airQuality?.current.usAqi ?? input.wildfire?.smokeMetrics?.usAqi ?? null;
   const pm25 = input.airQuality?.current.pm25 ?? input.wildfire?.smokeMetrics?.pm25 ?? null;
 
@@ -268,8 +264,48 @@ export function generateEstimatedAlerts(input: EstimatedAlertsInput): AlertItem[
   const isHighSmoke =
     (usAqi !== null && usAqi >= thresholds.smokeHighUsAqi) ||
     (pm25 !== null && pm25 >= thresholds.smokeHighPm25);
+  const hasSmokeAlert = isVeryHighSmoke || isHighSmoke;
 
-  if (isVeryHighSmoke || isHighSmoke) {
+  // 6. Riesgo de incendio Alto / Muy Alto (omitir si fue disparado exclusivamente por humo y ya se emite aviso de aire)
+  if (input.wildfire && (input.wildfire.level === 'high' || input.wildfire.level === 'very_high')) {
+    const meteoSub = input.wildfire.meteorologicalSubIndex ?? 0;
+    const hotspotSub = input.wildfire.hotspotSubIndex ?? 0;
+    const smokeOnlyWildfire = hasSmokeAlert && meteoSub < 50 && hotspotSub < 50;
+
+    if (!smokeOnlyWildfire) {
+      const levelLabel = RISK_LEVEL_LABELS_ES[input.wildfire.level];
+      const nearest = input.wildfire.nearbyCounts.nearestHotspotKm;
+      alerts.push({
+        id: `est-wildfire-${input.locationId}`,
+        domain: 'wildfire',
+        severity: input.wildfire.level,
+        kind: 'estimated_advisory',
+        title: hasSmokeAlert
+          ? `Riesgo ${levelLabel.toLowerCase()} estimado de incendios`
+          : `Riesgo ${levelLabel.toLowerCase()} estimado de incendios y humo`,
+        summary: `Puntaje determinístico ${input.wildfire.score}/100${
+          nearest !== null ? ` · foco satelital más cercano a ${formatDistanceKm(nearest)}` : ''
+        }.`,
+        recommendations: [
+          'No realizar quemas de pastizales, podas ni fogatas al aire libre.',
+          'Ante columnas de humo visibles o fuego descontrolado, comunicarse de inmediato con Bomberos (100).',
+          'Precaución por posible reducción de visibilidad en rutas (Ruta 9 / accesos ribereños).',
+        ],
+        triggeredBy:
+          input.wildfire.factors.length > 0
+            ? input.wildfire.factors.slice(0, 3).map((f) => `${f.label}: ${f.valueFormatted}`)
+            : [`Nivel de riesgo de incendio: ${levelLabel}`],
+        effectiveFrom: input.wildfire.generatedAt,
+        effectiveUntil: null,
+        locationId: input.locationId,
+        officialReference: OFFICIAL_SMN_REFERENCE,
+        attribution,
+      });
+    }
+  }
+
+  // 7. Humo / Calidad del aire elevada (US AQI >= 101 o PM2.5 >= 35.5)
+  if (hasSmokeAlert) {
     const severity: RiskLevel = isVeryHighSmoke ? 'very_high' : 'high';
     alerts.push({
       id: `est-air-quality-${input.locationId}`,

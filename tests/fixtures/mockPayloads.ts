@@ -29,10 +29,13 @@ export function buildOpenMeteoForecastFixture(overrides?: {
   // 72 horas pasadas + 72 horas futuras = 144 horas
   const hourlyTime: string[] = [];
   const hourlyTemp: number[] = [];
+  const hourlyHumidity: number[] = [];
   const hourlyProb: number[] = [];
   const hourlyPrecip: number[] = [];
   const hourlyWmo: number[] = [];
   const hourlyWind: number[] = [];
+  const hourlyGusts: number[] = [];
+  const hourlyWindDir: number[] = [];
 
   const anchorMs = Date.parse('2026-12-29T12:00:00Z'); // 09:00 ART
   for (let h = -72; h < 72; h += 1) {
@@ -40,10 +43,13 @@ export function buildOpenMeteoForecastFixture(overrides?: {
     const isoLocal = dt.toISOString().slice(0, 16);
     hourlyTime.push(isoLocal);
     hourlyTemp.push(temp + (h % 6) * 0.5);
+    hourlyHumidity.push(humidity);
     hourlyProb.push(hourlyRainValue > 0 ? 80 : 15);
     hourlyPrecip.push(h >= 0 && h < 24 ? hourlyRainValue : 0);
     hourlyWmo.push(h === 0 ? weatherCode : 1);
     hourlyWind.push(wind);
+    hourlyGusts.push(gusts);
+    hourlyWindDir.push(35);
   }
 
   return {
@@ -69,10 +75,13 @@ export function buildOpenMeteoForecastFixture(overrides?: {
     hourly: {
       time: hourlyTime,
       temperature_2m: hourlyTemp,
+      relative_humidity_2m: hourlyHumidity,
       precipitation_probability: hourlyProb,
       precipitation: hourlyPrecip,
       weather_code: hourlyWmo,
       wind_speed_10m: hourlyWind,
+      wind_gusts_10m: hourlyGusts,
+      wind_direction_10m: hourlyWindDir,
     },
     daily: {
       time: dailyDates,

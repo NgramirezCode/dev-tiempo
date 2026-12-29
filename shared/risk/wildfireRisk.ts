@@ -1,8 +1,9 @@
 import { WILDFIRE_RISK_THRESHOLDS } from '../constants/risk.js';
 import { LEGAL_DISCLAIMER_ES, WILDFIRE_LIMITATIONS_ES } from '../constants/sources.js';
 import type { DataAttribution, RiskFactor, SnapshotStatus } from '../schemas/common.js';
+import type { WeatherSnapshot } from '../schemas/weather.js';
 import type { FireHotspot, WildfireConfigStatus, WildfireSnapshot } from '../schemas/wildfire.js';
-import { enrichHotspotsWithDistance, hotspotsToGeoJson } from './firmsCsv.js';
+import { enrichHotspotsWithDistance } from './firmsCsv.js';
 import { clamp, classifyAirQuality, lerpClamped, scoreToRiskLevel } from './scoring.js';
 import { formatDistanceKm, formatNumberEsAr, formatPm25 } from './units.js';
 
@@ -43,6 +44,55 @@ export interface MeteorologicalSubIndexResult {
   rule303030: WildfireSnapshot['rule303030'];
   dryDaysCount: number | null;
   factors: RiskFactor[];
+}
+
+/**
+ * Selecciona la condición meteorológica co-ocurrente más desfavorable en las próximas 24 h
+ * (nunca mezcla temperatura máxima de una hora seca con viento de un frente de lluvia posterior).
+ */
+export function selectWorstCooccurrentWildfireWeather(
+  weather: WeatherSnapshot,
+): WildfireWeatherInput {
+  const cfg = WILDFIRE_RISK_THRESHOLDS.rule303030;
+  const dryDaysCount = weather.precipitationSummary.daysWithoutSignificantRain;
+  const last7dMm = weather.precipitationSummary.last7dMm;
+
+  const currentCandidate: WildfireWeatherInput = {
+    temperatureC: weather.current.temperatureC,
+    relativeHumidityPct: weather.current.relativeHumidityPct,
+    windSpeedKmh: weather.current.windSpeedKmh,
+    windGustsKmh: weather.current.windGustsKmh,
+    dryDaysCount,
+    last7dMm,
+  };
+
+  let bestCandidate = currentCandidate;
+  let bestScore = computeMeteorologicalSubIndex(currentCandidate).subIndex ?? -1;
+
+  for (const h of weather.hourly.slice(0, 24)) {
+    const isWetHour =
+      (h.precipitationMm !== null && h.precipitationMm >= cfg.rainSuppressionMm) ||
+      (h.weatherCode !== null && h.weatherCode >= cfg.rainSuppressionMinWmoCode);
+    if (isWetHour) continue;
+
+    // Solo usar humedad co-ocurrente de esa misma hora (o actual únicamente si el proveedor no trae RH horaria)
+    const candidate: WildfireWeatherInput = {
+      temperatureC: h.temperatureC,
+      relativeHumidityPct: h.relativeHumidityPct ?? weather.current.relativeHumidityPct,
+      windSpeedKmh: h.windSpeedKmh,
+      windGustsKmh: h.windGustsKmh ?? null,
+      dryDaysCount,
+      last7dMm,
+    };
+
+    const evaluated = computeMeteorologicalSubIndex(candidate).subIndex ?? -1;
+    if (evaluated > bestScore) {
+      bestScore = evaluated;
+      bestCandidate = candidate;
+    }
+  }
+
+  return bestCandidate;
 }
 
 /**
@@ -421,15 +471,17 @@ export function evaluateWildfireRisk(input: WildfireEvaluationInput): WildfireSn
   if (availableScores.length >= 2) {
     const s1 = availableScores[0] ?? 0;
     const s2 = availableScores[1] ?? 0;
-    score = clamp(Math.round(s1 + WILDFIRE_RISK_THRESHOLDS.combinedSecondaryWeight * s2), 0, 100);
+    const secondaryBonus =
+      s2 >= WILDFIRE_RISK_THRESHOLDS.combinedSecondaryMinScore
+        ? WILDFIRE_RISK_THRESHOLDS.combinedSecondaryWeight * s2
+        : 0;
+    score = clamp(Math.round(s1 + secondaryBonus), 0, 100);
   } else if (availableScores.length === 1) {
     score = availableScores[0] ?? 0;
     status = 'degraded';
   } else {
     status = 'degraded';
   }
-
-  const geojson = hotspotsToGeoJson(hotspotRes.enrichedHotspots);
 
   return {
     location: input.location,
@@ -443,7 +495,6 @@ export function evaluateWildfireRisk(input: WildfireEvaluationInput): WildfireSn
     dryDaysCount: meteo.dryDaysCount,
     nearbyCounts: hotspotRes.nearbyCounts,
     hotspots: hotspotRes.enrichedHotspots,
-    geojson,
     smokeMetrics: input.smoke ?? null,
     factors,
     limitations: [...WILDFIRE_LIMITATIONS_ES],

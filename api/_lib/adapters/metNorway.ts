@@ -105,9 +105,18 @@ export function normalizeMetNorwayCompact(
     return {
       time: entry.time,
       temperatureC: entry.data.instant.details.air_temperature,
+      relativeHumidityPct:
+        entry.data.instant.details.relative_humidity !== undefined
+          ? Math.min(100, Math.max(0, entry.data.instant.details.relative_humidity))
+          : null,
       precipitationProbabilityPct: null,
       precipitationMm: precip !== null ? Math.max(0, precip) : null,
       windSpeedKmh: windMs !== undefined ? roundCoordinate(msToKmh(windMs), 1) : null,
+      windGustsKmh: null,
+      windDirectionDeg:
+        entry.data.instant.details.wind_from_direction !== undefined
+          ? Math.min(360, Math.max(0, entry.data.instant.details.wind_from_direction))
+          : null,
       weatherCode: metNorwaySymbolToWmo(symbol),
     };
   });

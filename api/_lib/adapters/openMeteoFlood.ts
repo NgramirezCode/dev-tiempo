@@ -101,12 +101,13 @@ export function normalizeOpenMeteoFlood(
   const baselineP50 = computePercentile(baselinePool, 50);
   const baselineP75 = computePercentile(baselinePool, 75);
   const baselineP90 = computePercentile(baselinePool, 90);
+  const baselineP97 = computePercentile(baselinePool, 97);
   const baselineMax = baselinePool.length > 0 ? Math.max(...baselinePool) : null;
 
   const todayPoint = futurePoints.find((p) => p.date === todayIsoDate) ?? futurePoints[0] ?? null;
   const currentDischargeM3s = todayPoint?.discharge ?? null;
 
-  const forecast7d = futurePoints.slice(0, FLOOD_RISK_THRESHOLDS.peakWindowDays + 1);
+  const forecast7d = futurePoints.slice(0, FLOOD_RISK_THRESHOLDS.peakWindowDays);
   let peakForecast7dM3s: number | null = null;
   let peakForecastDate: string | null = null;
   let ensemblePeakP75M3s: number | null = null;
@@ -158,6 +159,7 @@ export function normalizeOpenMeteoFlood(
       baselineP50M3s: baselineP50 !== null ? roundCoordinate(baselineP50, 2) : null,
       baselineP75M3s: baselineP75 !== null ? roundCoordinate(baselineP75, 2) : null,
       baselineP90M3s: baselineP90 !== null ? roundCoordinate(baselineP90, 2) : null,
+      baselineP97M3s: baselineP97 !== null ? roundCoordinate(baselineP97, 2) : null,
       baselineMaxM3s: baselineMax !== null ? roundCoordinate(baselineMax, 2) : null,
       ratioToMedian,
       trend3dPct,
@@ -180,7 +182,7 @@ export async function fetchOpenMeteoFlood(
   const params = new URLSearchParams({
     latitude: String(latitude),
     longitude: String(longitude),
-    daily: 'river_discharge,river_discharge_p75,river_discharge_max',
+    daily: 'river_discharge,river_discharge_median,river_discharge_p75,river_discharge_max',
     start_date: startDate,
     end_date: endDate,
   });

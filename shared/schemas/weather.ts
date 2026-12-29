@@ -28,9 +28,12 @@ export type CurrentWeather = z.infer<typeof CurrentWeatherSchema>;
 export const HourlyWeatherPointSchema = z.object({
   time: IsoTimestampSchema,
   temperatureC: z.number().nullable(),
+  relativeHumidityPct: z.number().min(0).max(100).nullable().optional(),
   precipitationProbabilityPct: z.number().min(0).max(100).nullable(),
   precipitationMm: z.number().nonnegative().nullable(),
   windSpeedKmh: z.number().nonnegative().nullable(),
+  windGustsKmh: z.number().nonnegative().nullable().optional(),
+  windDirectionDeg: z.number().min(0).max(360).nullable().optional(),
   weatherCode: z.number().int().nullable(),
 });
 

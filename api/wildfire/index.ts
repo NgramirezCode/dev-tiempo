@@ -1,7 +1,10 @@
 import { CACHE_POLICIES } from '../../shared/constants/cache.js';
 import { SAN_PEDRO_COORDS } from '../../shared/constants/geography.js';
 import { isInsidePbaBbox, roundCoordsForCache } from '../../shared/risk/geo.js';
-import { evaluateWildfireRisk } from '../../shared/risk/wildfireRisk.js';
+import {
+  evaluateWildfireRisk,
+  selectWorstCooccurrentWildfireWeather,
+} from '../../shared/risk/wildfireRisk.js';
 import { WildfireDaysSchema, type DataAttribution } from '../../shared/schemas/common.js';
 import {
   WildfireSnapshotSchema,
@@ -96,28 +99,8 @@ export async function handleWildfireRequest(
       });
     }
 
-    // Evaluar condición más desfavorable entre actual y pico diurno 24 h
-    const weatherInput = weatherData
-      ? (() => {
-          const next24 = weatherData.hourly.slice(0, 24);
-          const maxHourlyTemp = next24.reduce<number>(
-            (acc, h) => (h.temperatureC !== null ? Math.max(acc, h.temperatureC) : acc),
-            weatherData.current.temperatureC,
-          );
-          const maxHourlyWind = next24.reduce<number>(
-            (acc, h) => (h.windSpeedKmh !== null ? Math.max(acc, h.windSpeedKmh) : acc),
-            weatherData.current.windSpeedKmh ?? 0,
-          );
-          return {
-            temperatureC: Math.max(weatherData.current.temperatureC, maxHourlyTemp),
-            relativeHumidityPct: weatherData.current.relativeHumidityPct,
-            windSpeedKmh: Math.max(weatherData.current.windSpeedKmh ?? 0, maxHourlyWind),
-            windGustsKmh: weatherData.current.windGustsKmh,
-            dryDaysCount: weatherData.precipitationSummary.daysWithoutSignificantRain,
-            last7dMm: weatherData.precipitationSummary.last7dMm,
-          };
-        })()
-      : null;
+    // Evaluar condición meteorológica co-ocurrente más desfavorable en 24 h (evita mezclar Tmax seca con viento de lluvia posterior)
+    const weatherInput = weatherData ? selectWorstCooccurrentWildfireWeather(weatherData) : null;
 
     const smokeInput = aqData
       ? {

@@ -37,17 +37,20 @@ export const FLOOD_RISK_THRESHOLDS = {
   fluvialRatioPoints: [
     { value: 0, score: 0 },
     { value: 1.0, score: 12 },
-    { value: 1.3, score: 25 },
-    { value: 1.8, score: 50 },
-    { value: 2.5, score: 75 },
-    { value: 3.5, score: 100 },
+    { value: 1.35, score: 25 },
+    { value: 1.9, score: 50 },
+    { value: 2.8, score: 75 },
+    { value: 3.8, score: 100 },
   ],
   fluvialMaxFractionVeryHigh: 0.95,
+  fluvialRecedingTrendThresholdPct: -1.0,
+  fluvialRecedingCapScore: 74,
   fluvialTrend3dThresholdPct: 15,
   fluvialTrendBonus: 5,
   fluvialEnsembleBonus: 5,
   combinedSecondaryWeight: 0.15,
-  historicalBaselineDays: 365,
+  combinedSecondaryMinScore: 25,
+  historicalBaselineDays: 1825,
   forecastHorizonDays: 14,
   peakWindowDays: 7,
 } as const;
@@ -66,6 +69,8 @@ export const WILDFIRE_RISK_THRESHOLDS = {
     fullRuleMinScore: 75,
     significantRainMm: 2.0,
     dry7dTotalThresholdMm: 5.0,
+    rainSuppressionMm: 1.0,
+    rainSuppressionMinWmoCode: 51,
     dryDaysScores: {
       severeMinDays: 7,
       severeScore: 25,
@@ -122,6 +127,7 @@ export const WILDFIRE_RISK_THRESHOLDS = {
     ],
   },
   combinedSecondaryWeight: 0.15,
+  combinedSecondaryMinScore: 25,
 } as const;
 
 export const ESTIMATED_ALERT_THRESHOLDS = {
@@ -132,6 +138,7 @@ export const ESTIMATED_ALERT_THRESHOLDS = {
   heatHighTempC: 35,
   heatHighApparentC: 38,
   heatVeryHighTempC: 40,
+  heatVeryHighApparentC: 43,
   heavyRain24hHighMm: 50,
   heavyRain24hVeryHighMm: 90,
   smokeHighUsAqi: 101,

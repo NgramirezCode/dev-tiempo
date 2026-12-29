@@ -4,7 +4,10 @@ import {
   computeMeteorologicalSubIndex,
   computeSmokeSubIndex,
   evaluateWildfireRisk,
+  selectWorstCooccurrentWildfireWeather,
 } from '@shared/risk/wildfireRisk';
+import { normalizeOpenMeteoForecast } from '../../api/_lib/adapters/openMeteoForecast';
+import { buildOpenMeteoForecastFixture } from '../fixtures/mockPayloads';
 import type { DataAttribution } from '@shared/schemas/common';
 import type { FireHotspot } from '@shared/schemas/wildfire';
 import { describe, expect, it } from 'vitest';
@@ -260,5 +263,46 @@ describe('Motor determinístico de riesgo de incendios y humo (shared/risk/wildf
     });
     expect(emptyEval.status).toBe('degraded');
     expect(emptyEval.score).toBe(0);
+  });
+
+  it('evita falso positivo 30-30-30 desacoplado (caso real San Pedro 29/12/2026) y no suma bono de aire Buena (< 25)', () => {
+    const raw = buildOpenMeteoForecastFixture({
+      tempC: 30.6,
+      humidityPct: 55,
+      windKmh: 11.2,
+      gustsKmh: 26.6,
+      weatherCode: 0,
+      rain24h: 0,
+      pastDailyRain: [1.9, 21.4, 5.2, 11, 0, 0, 0],
+    });
+    // Inyectar frente de lluvia/tormenta + viento 31.5 km/h 20 h después con 19.5 °C y 79 % HR
+    const h0 = raw.hourly.time.findIndex((t) => t.startsWith('2026-12-29T09'));
+    raw.hourly.temperature_2m[h0 + 7] = 31.0;
+    raw.hourly.relative_humidity_2m[h0 + 7] = 54;
+    raw.hourly.wind_speed_10m[h0 + 7] = 9.4;
+    raw.hourly.wind_gusts_10m[h0 + 7] = 24.8;
+    raw.hourly.temperature_2m[h0 + 20] = 19.5;
+    raw.hourly.relative_humidity_2m[h0 + 20] = 79;
+    raw.hourly.wind_speed_10m[h0 + 20] = 31.5;
+    raw.hourly.wind_gusts_10m[h0 + 20] = 64.4;
+    raw.hourly.precipitation[h0 + 20] = 1.5;
+    raw.hourly.weather_code[h0 + 20] = 95;
+
+    const weather = normalizeOpenMeteoForecast(raw, -33.68, -59.67);
+    const worst = selectWorstCooccurrentWildfireWeather(weather);
+    const snapshot = evaluateWildfireRisk({
+      location: SAN_PEDRO_LOC,
+      weather: worst,
+      hotspots: [],
+      firmsAvailable: false,
+      configStatus: 'MISSING_CONFIG',
+      smoke: { pm25: 4.8, pm10: 5.6, carbonMonoxide: 92, usAqi: 29 },
+      attributions: [SAMPLE_ATTR],
+    });
+
+    // Debe permanecer Moderado (< 50), nunca Alto, y sin bono del aire "Buena" (14 < 25)
+    expect(snapshot.level).toBe('moderate');
+    expect(snapshot.score).toBe(snapshot.meteorologicalSubIndex);
+    expect(snapshot.score).toBeLessThan(50);
   });
 });

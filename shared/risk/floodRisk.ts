@@ -171,14 +171,17 @@ export function computeFluvialSubIndex(
   }
 
   const p50 = metrics.baselineP50M3s;
-  const p75 = metrics.baselineP75M3s ?? p50 * 1.3;
+  const p75 = metrics.baselineP75M3s ?? p50 * 1.35;
   const p90 = metrics.baselineP90M3s ?? p75 * 1.3;
-  const max365 = metrics.baselineMaxM3s ?? p90 * 1.25;
+  const maxRef = metrics.baselineMaxM3s ?? p90 * 1.25;
+  const p97 =
+    metrics.baselineP97M3s !== null && metrics.baselineP97M3s !== undefined
+      ? Math.max(p90, metrics.baselineP97M3s)
+      : Math.max(p90 * 1.15, FLOOD_RISK_THRESHOLDS.fluvialMaxFractionVeryHigh * maxRef);
   const peak7d = metrics.peakForecast7dM3s;
   const ratio = peak7d / p50;
-  const maxThreshold = FLOOD_RISK_THRESHOLDS.fluvialMaxFractionVeryHigh * max365;
 
-  // Criterio por percentiles locales (365 días)
+  // Criterio por percentiles locales plurianuales (5 años)
   let pctScore: number;
   if (peak7d <= p50) {
     pctScore = lerpClamped(peak7d, 0, p50, 0, 12);
@@ -186,14 +189,14 @@ export function computeFluvialSubIndex(
     pctScore = lerpClamped(peak7d, p50, p75, 12, 24);
   } else if (peak7d <= p90) {
     pctScore = lerpClamped(peak7d, p75, p90, 25, 49);
-  } else if (peak7d < maxThreshold) {
-    pctScore = lerpClamped(peak7d, p90, maxThreshold, 50, 74);
+  } else if (peak7d < p97) {
+    pctScore = lerpClamped(peak7d, p90, p97, 50, 74);
   } else {
-    const upperCap = Math.max(max365 * 1.2, maxThreshold + 1);
-    pctScore = lerpClamped(peak7d, maxThreshold, upperCap, 75, 100);
+    const upperCap = Math.max(maxRef * 1.15, p97 * 1.2, p97 + 1);
+    pctScore = lerpClamped(peak7d, p97, upperCap, 75, 100);
   }
 
-  // Criterio por razón sobre la mediana local
+  // Criterio por razón sobre la mediana climatológica local
   const ratioScore = piecewiseLinearScore(ratio, FLOOD_RISK_THRESHOLDS.fluvialRatioPoints);
   const baseFluvial = Math.max(pctScore, ratioScore);
 
@@ -202,7 +205,7 @@ export function computeFluvialSubIndex(
     {
       id: 'fluvial-peak-7d',
       domain: 'fluvial',
-      label: 'Caudal pico previsto 7 días vs. mediana anual (GloFAS)',
+      label: 'Caudal modelado pico 7 días vs. mediana climatológica (GloFAS 5 km)',
       valueFormatted: `${formatDischargeM3s(peak7d)} (${formatNumberEsAr(ratio, 2)}× p50)`,
       impact: scoreToRiskLevel(Math.round(baseFluvial)),
     },
@@ -238,7 +241,21 @@ export function computeFluvialSubIndex(
     });
   }
 
-  const subIndex = clamp(Math.round(baseFluvial + trendBonus), 0, 100);
+  let subIndex = clamp(Math.round(baseFluvial + trendBonus), 0, 100);
+  const isRecedingModel =
+    metrics.trend3dPct !== null &&
+    metrics.trend3dPct <= FLOOD_RISK_THRESHOLDS.fluvialRecedingTrendThresholdPct;
+  if (isRecedingModel && subIndex > FLOOD_RISK_THRESHOLDS.fluvialRecedingCapScore) {
+    subIndex = FLOOD_RISK_THRESHOLDS.fluvialRecedingCapScore;
+    factors.push({
+      id: 'fluvial-receding-model-cap',
+      domain: 'fluvial',
+      label: 'Caudal modelado en descenso (sin confirmación de escala real: tope Alto)',
+      valueFormatted: `${formatNumberEsAr(metrics.trend3dPct, 1)} % (3 d)`,
+      impact: 'high',
+    });
+  }
+
   return {
     applicable: true,
     subIndex,
@@ -271,11 +288,11 @@ export function evaluateFloodRisk(input: FloodRiskEvaluationInput): FloodRiskSna
   if (pluvial.subIndex !== null && fluvial.subIndex !== null) {
     const primary = Math.max(pluvial.subIndex, fluvial.subIndex);
     const secondary = Math.min(pluvial.subIndex, fluvial.subIndex);
-    score = clamp(
-      Math.round(primary + FLOOD_RISK_THRESHOLDS.combinedSecondaryWeight * secondary),
-      0,
-      100,
-    );
+    const secondaryBonus =
+      secondary >= FLOOD_RISK_THRESHOLDS.combinedSecondaryMinScore
+        ? FLOOD_RISK_THRESHOLDS.combinedSecondaryWeight * secondary
+        : 0;
+    score = clamp(Math.round(primary + secondaryBonus), 0, 100);
   } else if (pluvial.subIndex !== null) {
     score = pluvial.subIndex;
   } else if (fluvial.subIndex !== null) {
@@ -292,6 +309,7 @@ export function evaluateFloodRisk(input: FloodRiskEvaluationInput): FloodRiskSna
         baselineP50M3s: input.fluvialMetrics.baselineP50M3s,
         baselineP75M3s: input.fluvialMetrics.baselineP75M3s,
         baselineP90M3s: input.fluvialMetrics.baselineP90M3s,
+        baselineP97M3s: input.fluvialMetrics.baselineP97M3s ?? null,
         baselineMaxM3s: input.fluvialMetrics.baselineMaxM3s,
         ratioToMedian: input.fluvialMetrics.ratioToMedian,
         trend3dPct: input.fluvialMetrics.trend3dPct,
@@ -303,6 +321,7 @@ export function evaluateFloodRisk(input: FloodRiskEvaluationInput): FloodRiskSna
         baselineP50M3s: null,
         baselineP75M3s: null,
         baselineP90M3s: null,
+        baselineP97M3s: null,
         baselineMaxM3s: null,
         ratioToMedian: null,
         trend3dPct: null,

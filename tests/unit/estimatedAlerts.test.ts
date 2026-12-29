@@ -96,7 +96,7 @@ describe('Generador determinístico de avisos estimados (shared/risk/estimatedAl
     }
   });
 
-  it('dispara avisos de lluvia intensa (sin aviso de inundación), viento moderado, tormenta WMO 95, calor por sensación térmica y aire high', () => {
+  it('fusiona ráfagas moderadas (60-79 km/h) en aviso de tormenta WMO 95, respeta ventana estricta 24 h y dispara calor/lluvia/aire', () => {
     const rawForecast = buildOpenMeteoForecastFixture({
       tempC: 34,
       gustsKmh: 65,
@@ -119,13 +119,77 @@ describe('Generador determinístico de avisos estimados (shared/risk/estimatedAl
 
     const ids = alerts.map((a) => a.id);
     expect(ids).toContain('est-weather-storm-ar-san-pedro-pba');
-    expect(ids).toContain('est-weather-wind-ar-san-pedro-pba');
+    // Ráfagas de 65 km/h durante tormenta WMO 95 se fusionan en la tormenta sin duplicar aviso
+    expect(ids).not.toContain('est-weather-wind-ar-san-pedro-pba');
+    const stormAlert = alerts.find((a) => a.id === 'est-weather-storm-ar-san-pedro-pba');
+    expect(stormAlert?.summary).toContain('65 km/h');
+
     expect(ids).toContain('est-weather-heat-ar-san-pedro-pba');
     expect(ids).toContain('est-weather-rain-ar-san-pedro-pba');
     expect(ids).toContain('est-air-quality-ar-san-pedro-pba');
 
     const rainAlert = alerts.find((a) => a.id === 'est-weather-rain-ar-san-pedro-pba');
     expect(rainAlert?.severity).toBe('very_high');
+  });
+
+  it('emite viento independiente sin tormenta, ignora ráfagas fuera de 24 h (daily[1]) y deduplica wildfire solo-humo vs air_quality', () => {
+    const rawWindOnly = buildOpenMeteoForecastFixture({
+      tempC: 24,
+      gustsKmh: 66,
+      weatherCode: 2,
+      rain24h: 0,
+    });
+    rawWindOnly.daily.weather_code = rawWindOnly.daily.weather_code.map(() => 2);
+    const weatherWind = normalizeOpenMeteoForecast(rawWindOnly, -33.68, -59.67);
+    const windAlerts = generateEstimatedAlerts({
+      locationId: 'ar-san-pedro-pba',
+      weather: weatherWind,
+    });
+    expect(windAlerts.map((a) => a.id)).toContain('est-weather-wind-ar-san-pedro-pba');
+
+    // Ráfagas fuertes solo en daily[1] (fuera de las próximas 24 h) NO deben disparar aviso 24 h
+    const rawFutureGust = buildOpenMeteoForecastFixture({
+      tempC: 24,
+      gustsKmh: 28,
+      weatherCode: 1,
+      rain24h: 0,
+    });
+    rawFutureGust.daily.weather_code = rawFutureGust.daily.weather_code.map(() => 1);
+    rawFutureGust.daily.wind_gusts_10m_max[8] = 74;
+    const weatherCalm24h = normalizeOpenMeteoForecast(rawFutureGust, -33.68, -59.67);
+    expect(
+      generateEstimatedAlerts({
+        locationId: 'ar-san-pedro-pba',
+        weather: weatherCalm24h,
+      }),
+    ).toHaveLength(0);
+
+    // Humo puro (sin 30-30-30 ni focos altos) no debe duplicar est-wildfire junto con est-air-quality
+    const aqHigh = normalizeOpenMeteoAirQuality(
+      buildAirQualityFixture({ pm25: 46, usAqi: 128 }),
+      -33.68,
+      -59.67,
+    );
+    const wildfireSmokeOnly = evaluateWildfireRisk({
+      location: { latitude: -33.68, longitude: -59.67, isInPba: true },
+      weather: {
+        temperatureC: 22,
+        relativeHumidityPct: 68,
+        windSpeedKmh: 10,
+        dryDaysCount: 0,
+        last7dMm: 20,
+      },
+      hotspots: [],
+      firmsAvailable: true,
+      smoke: { pm25: 46, pm10: 62, carbonMonoxide: 280, usAqi: 128 },
+      attributions: [aqHigh.attribution],
+    });
+    const smokeAlerts = generateEstimatedAlerts({
+      locationId: 'ar-san-pedro-pba',
+      airQuality: aqHigh,
+      wildfire: wildfireSmokeOnly,
+    });
+    expect(smokeAlerts.map((a) => a.id)).toEqual(['est-air-quality-ar-san-pedro-pba']);
   });
 
   it('cubre ramas alternativas de calor sin sensación térmica, lluvia high (55 mm) y humo vía wildfire sin airQuality', () => {

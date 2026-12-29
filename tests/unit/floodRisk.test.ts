@@ -114,8 +114,39 @@ describe('Motor determinístico de riesgo de inundación (shared/risk/floodRisk)
     expect(pluvial.subIndex as number).toBeLessThanOrEqual(35);
   });
 
-  it('clasifica como very_high ante la crecida fluvial real verificada en San Pedro (42.363 m³/s vs p50 13.995)', () => {
-    const result = evaluateFloodRisk({
+  it('topea en high (74) el caudal GloFAS alto en descenso sin escala real, y clasifica very_high si persiste en ascenso/meseta', () => {
+    const receding = evaluateFloodRisk({
+      location: SAN_PEDRO_LOC,
+      precipitationSummary: {
+        last24hMm: 0,
+        last72hMm: 0,
+        last7dMm: 5,
+        next24hMm: 9.4, // pluvial low (< 25) -> no debe sumar bono compuesto
+        next72hMm: 9.4,
+        daysWithoutSignificantRain: 3,
+      },
+      fluvialMetrics: {
+        currentDischargeM3s: 42363.28,
+        peakForecast7dM3s: 42363.28,
+        peakForecastDate: '2026-12-29',
+        baselineP50M3s: 14500,
+        baselineP75M3s: 19500,
+        baselineP90M3s: 28000,
+        baselineP97M3s: 37500,
+        baselineMaxM3s: 42657,
+        ratioToMedian: 2.92,
+        trend3dPct: -1.8,
+      },
+      attributions: [SAMPLE_ATTR],
+    });
+
+    expect(receding.fluvialSubIndex).toBe(74);
+    expect(receding.level).toBe('high');
+    // pluvial < 25 no suma bono compuesto
+    expect(receding.score).toBe(74);
+    expect(receding.factors.some((f) => f.id === 'fluvial-receding-model-cap')).toBe(true);
+
+    const rising = evaluateFloodRisk({
       location: SAN_PEDRO_LOC,
       precipitationSummary: {
         last24hMm: 0,
@@ -127,21 +158,21 @@ describe('Motor determinístico de riesgo de inundación (shared/risk/floodRisk)
       },
       fluvialMetrics: {
         currentDischargeM3s: 42363.28,
-        peakForecast7dM3s: 42363.28,
-        peakForecastDate: '2026-12-29',
-        baselineP50M3s: 13995,
-        baselineP75M3s: 18620,
-        baselineP90M3s: 29308,
+        peakForecast7dM3s: 44500,
+        peakForecastDate: '2027-01-01',
+        baselineP50M3s: 14500,
+        baselineP75M3s: 19500,
+        baselineP90M3s: 28000,
+        baselineP97M3s: 37500,
         baselineMaxM3s: 42657,
-        ratioToMedian: 3.03,
-        trend3dPct: -1.1,
+        ratioToMedian: 3.07,
+        trend3dPct: 4.5,
       },
       attributions: [SAMPLE_ATTR],
     });
 
-    expect(result.fluvialSubIndex).toBeGreaterThanOrEqual(75);
-    expect(result.level).toBe('very_high');
-    expect(result.score).toBeGreaterThanOrEqual(75);
+    expect(rising.fluvialSubIndex).toBeGreaterThanOrEqual(75);
+    expect(rising.level).toBe('very_high');
   });
 
   it('aplica bono compuesto +0.15*min cuando coinciden sub-índices pluvial moderado y fluvial alto', () => {

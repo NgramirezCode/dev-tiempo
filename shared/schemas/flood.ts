@@ -36,6 +36,7 @@ export const FloodFluvialMetricsSchema = z.object({
   baselineP50M3s: z.number().nonnegative().nullable(),
   baselineP75M3s: z.number().nonnegative().nullable(),
   baselineP90M3s: z.number().nonnegative().nullable(),
+  baselineP97M3s: z.number().nonnegative().nullable().optional(),
   baselineMaxM3s: z.number().nonnegative().nullable(),
   ratioToMedian: z.number().nonnegative().nullable(),
   trend3dPct: z.number().nullable(),

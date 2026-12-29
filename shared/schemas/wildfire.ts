@@ -105,7 +105,7 @@ export const WildfireSnapshotSchema = z.object({
     nearestHotspotKm: z.number().nonnegative().nullable(),
   }),
   hotspots: z.array(FireHotspotSchema),
-  geojson: FireHotspotFeatureCollectionSchema,
+  geojson: FireHotspotFeatureCollectionSchema.optional(),
   smokeMetrics: z
     .object({
       pm25: z.number().nonnegative().nullable(),

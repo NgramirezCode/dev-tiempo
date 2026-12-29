@@ -152,7 +152,8 @@ describe('Integración de endpoints BFF (/api/*)', () => {
     );
     const okBody = await okRes.json();
     expect(okBody.fluvialApplicable).toBe(true);
-    expect(okBody.level).toBe('very_high');
+    // El fixture 'surge' desciende en pronóstico -> tope preventivo 'high' (74) sin confirmación de escala real
+    expect(okBody.level).toBe('high');
 
     // Fallo solo de GloFAS -> degrada a solo pluvial sin 500
     const degradedFetch = vi.fn<typeof fetch>(async (input) => {
@@ -191,8 +192,7 @@ describe('Integración de endpoints BFF (/api/*)', () => {
     expect(body.configStatus).toBe('MISSING_CONFIG');
     expect(body.status).toBe('degraded');
     expect(body.hotspotSubIndex).toBeNull();
-    expect(body.geojson.type).toBe('FeatureCollection');
-    expect(body.geojson.features).toHaveLength(0);
+    expect(body.hotspots).toHaveLength(0);
 
     const feedRes = await handleWildfireHotspotsRequest(
       new Request('http://localhost/api/wildfire/hotspots?days=1'),
@@ -202,6 +202,8 @@ describe('Integración de endpoints BFF (/api/*)', () => {
     expect(feedRes.status).toBe(200);
     const feedBody = await feedRes.json();
     expect(feedBody.configStatus).toBe('MISSING_CONFIG');
+    expect(feedBody.geojson.type).toBe('FeatureCollection');
+    expect(feedBody.geojson.features).toHaveLength(0);
   });
 
   it('GET /api/wildfire con FIRMS_MAP_KEY parsea y deduplica SNPP + NOAA-20 sin exponer el secreto', async () => {
@@ -232,7 +234,6 @@ describe('Integración de endpoints BFF (/api/*)', () => {
     const body = JSON.parse(rawText);
     expect(body.configStatus).toBe('OK');
     expect(body.hotspots).toHaveLength(4);
-    expect(body.geojson.features).toHaveLength(4);
     expect(body.nearbyCounts.within15kmReliable).toBeGreaterThanOrEqual(2);
   });
 
