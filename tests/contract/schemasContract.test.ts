@@ -112,13 +112,25 @@ describe('Pruebas de contrato Zod sobre todos los adaptadores y esquemas compart
 
     expect(WildfireSnapshotSchema.safeParse(wildfire).success).toBe(true);
 
+    const floodHigh = evaluateFloodRisk({
+      location: { latitude: -33.68, longitude: -59.67, isInPba: true },
+      precipitationSummary: {
+        ...weather.precipitationSummary,
+        next24hMm: 80,
+      },
+      fluvialMetrics: null,
+      attributions: [weather.attribution],
+    });
+
     const alerts = generateEstimatedAlerts({
       locationId: 'ar-san-pedro-pba',
       weather,
       airQuality: aq,
+      flood: floodHigh,
       wildfire,
     });
     expect(alerts.length).toBeGreaterThan(0);
+    expect(alerts.some((a) => a.domain === 'flood')).toBe(true);
     for (const alert of alerts) {
       expect(AlertItemSchema.safeParse(alert).success).toBe(true);
     }

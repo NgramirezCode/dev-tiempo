@@ -347,7 +347,47 @@ describe('Modelo Hidrológico v2: Sudestada, Escala Real INA/PNA y Topología (A
     expect(formatSignedDeltaM(null)).toBe('—');
   });
 
-  it('resume la onda aguas arriba con +N más cuando hay más de 3 puertos en alerta/evacuación', () => {
+  it('verifica invariantes del catálogo hidrológico (unicidad de stationId, seriesId, externalPortId y corridorOrder correlativo)', () => {
+    expect(PARANA_CORRIDOR_STATIONS.length).toBeGreaterThanOrEqual(11);
+
+    const stationIds = new Set<string>();
+    const seriesIds = new Set<number>();
+    const sat2Unids = new Set<number>();
+    const externalPortIds = new Set<string>();
+
+    PARANA_CORRIDOR_STATIONS.forEach((entry, idx) => {
+      const stationId = `ina-${entry.unid}`;
+      expect(stationIds.has(stationId)).toBe(false);
+      stationIds.add(stationId);
+
+      expect(seriesIds.has(entry.seriesId)).toBe(false);
+      seriesIds.add(entry.seriesId);
+
+      if (entry.sat2Unid !== undefined) {
+        expect(sat2Unids.has(entry.sat2Unid)).toBe(false);
+        sat2Unids.add(entry.sat2Unid);
+      }
+      if (entry.sat2SeriesId !== undefined) {
+        expect(seriesIds.has(entry.sat2SeriesId)).toBe(false);
+        seriesIds.add(entry.sat2SeriesId);
+      }
+
+      if (entry.externalPortId !== null) {
+        expect(entry.externalPortId.trim().length).toBeGreaterThan(0);
+        expect(externalPortIds.has(entry.externalPortId)).toBe(false);
+        externalPortIds.add(entry.externalPortId);
+      }
+
+      expect(entry.corridorOrder).toBe(idx + 1);
+    });
+
+    // IDs PNA oficiales verificados en navegador (v0.4.2): sin duplicar "260"
+    expect(PARANA_CORRIDOR_STATIONS.find((s) => s.unid === 31)?.externalPortId).toBe('250');
+    expect(PARANA_CORRIDOR_STATIONS.find((s) => s.unid === 32)?.externalPortId).toBe('260');
+    expect(PARANA_CORRIDOR_STATIONS.find((s) => s.unid === 45)?.externalPortId).toBe('400');
+  });
+
+  it('resume la onda aguas arriba priorizando evacuación antes que alerta cuando hay > 3 puertos (+N más)', () => {
     const sp = makeStation({ heightM: 3.17, officialStatus: 'normal' });
     const fiveUpstream: HydrologyStationSnapshot[] = [
       makeStation({
@@ -355,6 +395,7 @@ describe('Modelo Hidrológico v2: Sudestada, Escala Real INA/PNA y Topología (A
         name: 'Diamante',
         role: 'upstream',
         corridorOrder: 1,
+        distanceKm: 202,
         heightM: 5.82,
         alertLevelM: 5.3,
         evacuationLevelM: 5.5,
@@ -365,6 +406,7 @@ describe('Modelo Hidrológico v2: Sudestada, Escala Real INA/PNA y Topología (A
         name: 'Victoria',
         role: 'upstream',
         corridorOrder: 2,
+        distanceKm: 125,
         heightM: 5.41,
         alertLevelM: 4.6,
         evacuationLevelM: 4.9,
@@ -375,6 +417,7 @@ describe('Modelo Hidrológico v2: Sudestada, Escala Real INA/PNA y Topología (A
         name: 'Rosario',
         role: 'upstream',
         corridorOrder: 3,
+        distanceKm: 120,
         heightM: 5.09,
         alertLevelM: 5.0,
         evacuationLevelM: 5.25,
@@ -386,6 +429,7 @@ describe('Modelo Hidrológico v2: Sudestada, Escala Real INA/PNA y Topología (A
         name: 'Villa Constitución',
         role: 'upstream',
         corridorOrder: 4,
+        distanceKm: 78,
         heightM: 4.12,
         alertLevelM: 4.0,
         evacuationLevelM: 4.5,
@@ -397,6 +441,7 @@ describe('Modelo Hidrológico v2: Sudestada, Escala Real INA/PNA y Topología (A
         name: 'Ramallo',
         role: 'upstream',
         corridorOrder: 6,
+        distanceKm: 38,
         heightM: 3.69,
         alertLevelM: 3.5,
         evacuationLevelM: 4.0,
@@ -405,9 +450,29 @@ describe('Modelo Hidrológico v2: Sudestada, Escala Real INA/PNA y Topología (A
       }),
     ];
 
-    const gauge = computeGaugeSubIndex(sp, [...fiveUpstream, sp]);
+    // Incluso con el arreglo desordenado, evacuación (Victoria, Diamante) precede siempre a alerta (Ramallo) antes de +2 más
+    const shuffled = [
+      fiveUpstream[4]!,
+      fiveUpstream[2]!,
+      fiveUpstream[0]!,
+      fiveUpstream[3]!,
+      fiveUpstream[1]!,
+    ];
+    const gauge = computeGaugeSubIndex(sp, [...shuffled, sp]);
     const waveFactor = gauge.factors.find((f) => f.id === 'hydrology-upstream-wave');
     expect(waveFactor?.label).toContain('(5 puertos)');
-    expect(waveFactor?.valueFormatted).toBe('Rosario, Villa Constitución, Ramallo +2 más (+6 pts)');
+    expect(waveFactor?.valueFormatted).toBe('Victoria, Diamante, Ramallo +2 más (+6 pts)');
+
+    // Con 4 puertos solo en alerta (sin evacuación), prioriza los 3 más próximos del corredor aguas arriba
+    const fourAlertOnly = fiveUpstream.slice(1).map((s) => ({
+      ...s,
+      officialStatus: 'alert' as const,
+      trend: 'rising' as const,
+    }));
+    const alertOnlyGauge = computeGaugeSubIndex(sp, [...fourAlertOnly, sp]);
+    const alertOnlyWave = alertOnlyGauge.factors.find((f) => f.id === 'hydrology-upstream-wave');
+    expect(alertOnlyWave?.valueFormatted).toBe(
+      'Ramallo, Villa Constitución, Rosario +1 más (+6 pts)',
+    );
   });
 });

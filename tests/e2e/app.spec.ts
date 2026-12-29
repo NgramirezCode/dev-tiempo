@@ -687,3 +687,163 @@ test('Encabezado sticky y pestañas sin solapamiento al scrollear en Mapa (escri
   expect(mobileBoxes.header!.top).toBeGreaterThanOrEqual(0);
   expect(mobileBoxes.header!.bottom).toBeLessThan(mobileBoxes.nav!.top);
 });
+
+test('Parche v0.4.2: enlaces PNA/INA en aviso ribereño, píldora p90 sin solapamiento SVG y leyenda con 4 colores diferenciados', async ({
+  page,
+}) => {
+  const highFlood21d = {
+    ...MOCK_FLOOD,
+    level: 'high',
+    score: 62,
+    fluvialSubIndex: 62,
+    gaugeSubIndex: 62,
+    primaryStation: {
+      ...MOCK_FLOOD.primaryStation,
+      heightM: 3.45,
+      officialStatus: 'alert',
+      marginToAlertM: -0.05,
+    },
+    dischargeSeries: Array.from({ length: 21 }, (_, idx) => {
+      const dt = new Date(Date.UTC(2026, 11, 22 + idx));
+      const iso = dt.toISOString().slice(0, 10);
+      const val = 31000 + (idx % 5) * 2200;
+      return {
+        date: iso,
+        dischargeM3s: val,
+        ensembleP75M3s: val + 600,
+        ensembleMaxM3s: val + 1200,
+        isForecast: idx >= 7,
+      };
+    }),
+  };
+
+  await page.route(/\/api\/weather\?/, async (route) => {
+    await route.fulfill({ json: MOCK_WEATHER });
+  });
+  await page.route(/\/api\/weather\/air-quality\?/, async (route) => {
+    await route.fulfill({ json: MOCK_WEATHER.airQuality });
+  });
+  await page.route(/\/api\/flood\?/, async (route) => {
+    await route.fulfill({ json: highFlood21d });
+  });
+  await page.route(/\/api\/wildfire\?/, async (route) => {
+    await route.fulfill({ json: MOCK_WILDFIRE });
+  });
+  // Servir estilo mínimo válido de MapLibre para evaluar la leyenda del mapa sin depender de internet
+  await page.route(/https:\/\/tiles\.openfreemap\.org\//, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        version: 8,
+        name: 'empty-test-style',
+        sources: {},
+        layers: [],
+      }),
+    });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+
+  // 1. Verificar en AlertsPanel los enlaces directos a PNA e INA en el aviso ribereño (y SMN en tormenta)
+  const floodAlertCard = page
+    .locator('article.alert-card')
+    .filter({ hasText: /ribereña|inundación/i })
+    .first();
+  await expect(floodAlertCard).toBeVisible();
+  const pnaLink = floodAlertCard.locator(
+    'a[href="https://contenidosweb.prefecturanaval.gob.ar/alturas/"]',
+  );
+  const inaLink = floodAlertCard.locator('a[href="https://alerta.ina.gob.ar/"]');
+  await expect(pnaLink).toBeVisible();
+  await expect(pnaLink).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(inaLink).toBeVisible();
+  await expect(inaLink).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(floodAlertCard.locator('a[href="https://www.smn.gob.ar/alertas"]')).toHaveCount(0);
+
+  const stormAlertCard = page
+    .locator('article.alert-card')
+    .filter({ hasText: /tormenta eléctrica/i })
+    .first();
+  await expect(stormAlertCard.locator('a[href="https://www.smn.gob.ar/alertas"]')).toBeVisible();
+
+  // 2. Verificar geometría real de píldora p90 vs las 21 barras del gráfico SVG GloFAS en Riesgos
+  await page.getByRole('button', { name: /Riesgos/ }).click();
+  await expect(page.getByTestId('glofas-p90-pill')).toBeVisible();
+  const svgOverlap = await page.evaluate(() => {
+    const pillRect = document
+      .querySelector('[data-testid="glofas-p90-pill"] rect')
+      ?.getBoundingClientRect();
+    const bars = Array.from(document.querySelectorAll('[data-testid="glofas-bar"]')).map((el) =>
+      el.getBoundingClientRect(),
+    );
+    const maxBarRight = Math.max(...bars.map((r) => r.right));
+    return {
+      barCount: bars.length,
+      pillLeft: pillRect?.left ?? 0,
+      pillWidth: pillRect?.width ?? 0,
+      maxBarRight,
+    };
+  });
+  expect(svgOverlap.barCount).toBe(21);
+  expect(svgOverlap.pillWidth).toBeGreaterThan(0);
+  expect(svgOverlap.pillLeft).toBeGreaterThanOrEqual(svgOverlap.maxBarRight);
+
+  // Verificar que la tabla de estaciones en móvil (390×844) use etiquetas hidrológicas y no las de focos FIRMS
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileStationLabels = await page.evaluate(() => {
+    const row = document.querySelector('.stations-table tbody tr');
+    if (!row) return [];
+    return Array.from(row.querySelectorAll('td')).map((td) =>
+      window.getComputedStyle(td, '::before').content.replace(/^"|"$/g, ''),
+    );
+  });
+  expect(mobileStationLabels).toEqual([
+    'Altura: ',
+    'Var. 24 h: ',
+    'Alerta / Evac.: ',
+    'Estado: ',
+    'Lectura (UTC-3): ',
+  ]);
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // 3. Verificar los 4 colores diferenciados de estación en la leyenda de MapView (modo claro y oscuro)
+  await page.getByRole('button', { name: 'Mapa', exact: true }).click();
+  const legend = page.getByLabel('Leyenda del mapa');
+  await expect(legend).toBeVisible();
+
+  const readLegendColors = async () =>
+    page.evaluate(() => {
+      const statuses = ['normal', 'low_water', 'alert', 'evacuation'];
+      return Object.fromEntries(
+        statuses.map((st) => {
+          const fill = document
+            .querySelector(`.map-legend svg[data-station-status="${st}"] rect`)
+            ?.getAttribute('fill');
+          return [st, fill];
+        }),
+      );
+    });
+
+  const lightColors = await readLegendColors();
+  expect(lightColors).toEqual({
+    normal: '#0284C7',
+    low_water: '#6D28D9',
+    alert: '#EA580C',
+    evacuation: '#DC2626',
+  });
+  expect(new Set(Object.values(lightColors)).size).toBe(4);
+
+  // Cambiar a tema oscuro y verificar color accesible de Aguas bajas (#8B5CF6)
+  await page.getByRole('button', { name: /Cambiar tema claro\/oscuro/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const darkColors = await readLegendColors();
+  expect(darkColors).toEqual({
+    normal: '#0284C7',
+    low_water: '#8B5CF6',
+    alert: '#EA580C',
+    evacuation: '#DC2626',
+  });
+  expect(new Set(Object.values(darkColors)).size).toBe(4);
+});

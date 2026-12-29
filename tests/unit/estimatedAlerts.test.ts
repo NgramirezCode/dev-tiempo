@@ -36,7 +36,7 @@ describe('Generador determinístico de avisos estimados (shared/risk/estimatedAl
     expect(alerts).toHaveLength(0);
   });
 
-  it('genera avisos ordenados por severidad con etiqueta estimated_advisory y enlace oficial SMN', () => {
+  it('genera avisos ordenados por severidad con etiqueta estimated_advisory y enlaces oficiales por dominio (INA/PNA en flood, SMN en weather)', () => {
     const rawForecast = buildOpenMeteoForecastFixture({
       tempC: 37,
       gustsKmh: 84,
@@ -81,9 +81,20 @@ describe('Generador determinístico de avisos estimados (shared/risk/estimatedAl
     expect(alerts.length).toBeGreaterThanOrEqual(4);
     for (const alert of alerts) {
       expect(alert.kind).toBe('estimated_advisory');
-      expect(alert.officialReference.organism).toBe('SMN');
-      expect(alert.officialReference.url).toBe(OFFICIAL_URLS.smnAlerts);
       expect(alert.recommendations.length).toBeGreaterThan(0);
+      if (alert.domain === 'flood') {
+        expect(alert.officialReference.organism).toBe('PNA');
+        expect(alert.officialReference.url).toBe(OFFICIAL_URLS.pnaAlturas);
+        const urls = (alert.officialReferences ?? []).map((r) => r.url);
+        expect(urls).toEqual([OFFICIAL_URLS.pnaAlturas, OFFICIAL_URLS.inaPortal]);
+        expect((alert.officialReferences ?? []).map((r) => r.organism)).toEqual(['PNA', 'INA']);
+      } else {
+        expect(alert.officialReference.organism).toBe('SMN');
+        expect(alert.officialReference.url).toBe(OFFICIAL_URLS.smnAlerts);
+        expect((alert.officialReferences ?? []).map((r) => r.url)).toEqual([
+          OFFICIAL_URLS.smnAlerts,
+        ]);
+      }
     }
 
     // Verificar orden descendente por severidad
@@ -247,13 +258,24 @@ describe('Generador determinístico de avisos estimados (shared/risk/estimatedAl
     );
     expect(alerts.find((a) => a.id === 'est-air-quality-ar-san-pedro-pba')?.severity).toBe('high');
 
-    // Lluvia 55 mm sin flood high -> aviso weather-rain con severidad high
+    // Lluvia 55 mm sin flood high -> aviso weather-rain con severidad high y enlace oficial SMN
     const rainOnlyAlerts = generateEstimatedAlerts({
       locationId: 'ar-san-pedro-pba',
       weather,
     });
-    expect(rainOnlyAlerts.find((a) => a.id === 'est-weather-rain-ar-san-pedro-pba')?.severity).toBe(
-      'high',
-    );
+    const rainAlert = rainOnlyAlerts.find((a) => a.id === 'est-weather-rain-ar-san-pedro-pba');
+    expect(rainAlert?.severity).toBe('high');
+    expect(rainAlert?.officialReference.url).toBe(OFFICIAL_URLS.smnAlerts);
+
+    // Contrato explícito de enlaces en est-flood vs est-weather-*
+    const floodAlert = alerts.find((a) => a.id === 'est-flood-ar-san-pedro-pba');
+    expect(floodAlert?.officialReferences).toEqual([
+      expect.objectContaining({ organism: 'PNA', url: OFFICIAL_URLS.pnaAlturas }),
+      expect.objectContaining({ organism: 'INA', url: OFFICIAL_URLS.inaPortal }),
+    ]);
+    const heatAlert = alerts.find((a) => a.id === 'est-weather-heat-ar-san-pedro-pba');
+    expect(heatAlert?.officialReferences).toEqual([
+      expect.objectContaining({ organism: 'SMN', url: OFFICIAL_URLS.smnAlerts }),
+    ]);
   });
 });
