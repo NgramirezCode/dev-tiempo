@@ -47,7 +47,7 @@ export function createErrorResponse(
       ? error
       : new BffError({
           code: 'INTERNAL_ERROR',
-          message: error instanceof Error ? error.message : 'Unexpected server error',
+          message: 'Unexpected server error',
           userMessage: 'Ocurrió un error interno al procesar la consulta. Intentá nuevamente.',
           httpStatus: 500,
           retryable: true,

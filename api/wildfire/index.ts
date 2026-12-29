@@ -2,18 +2,14 @@ import { CACHE_POLICIES } from '@shared/constants/cache';
 import { SAN_PEDRO_COORDS } from '@shared/constants/geography';
 import { isInsidePbaBbox, roundCoordsForCache } from '@shared/risk/geo';
 import { evaluateWildfireRisk } from '@shared/risk/wildfireRisk';
-import {
-  CoordinatesQuerySchema,
-  WildfireDaysSchema,
-  type DataAttribution,
-} from '@shared/schemas/common';
+import { WildfireDaysSchema, type DataAttribution } from '@shared/schemas/common';
 import { WildfireSnapshotSchema, type WildfireConfigStatus } from '@shared/schemas/wildfire';
 import { fetchMetNorwayCompact } from '../_lib/adapters/metNorway';
 import { fetchNasaFirmsPbaFeed } from '../_lib/adapters/nasaFirms';
 import { fetchOpenMeteoAirQuality } from '../_lib/adapters/openMeteoAirQuality';
 import { fetchOpenMeteoForecast } from '../_lib/adapters/openMeteoForecast';
 import { readServerEnv, type RawEnvSource } from '../_lib/env';
-import { BffError, createErrorResponse } from '../_lib/errors';
+import { BffError, createErrorResponse, parseCoordinatesFromRequest } from '../_lib/errors';
 import { createJsonResponse, createOptionsResponse } from '../_lib/headers';
 import { logBffEvent } from '../_lib/logger';
 
@@ -42,30 +38,18 @@ export async function handleWildfireRequest(
       });
     }
 
-    let latitude: number = SAN_PEDRO_COORDS.latitude;
-    let longitude: number = SAN_PEDRO_COORDS.longitude;
+    let location: { latitude: number; longitude: number; isInPba: boolean };
 
     if (rawLat !== null || rawLon !== null) {
-      const parsedCoords = CoordinatesQuerySchema.safeParse({ lat: rawLat, lon: rawLon });
-      if (!parsedCoords.success) {
-        throw new BffError({
-          code: 'INVALID_PARAMS',
-          message: 'Invalid lat/lon query parameters',
-          userMessage: 'Las coordenadas indicadas no son válidas (lat: -90..90, lon: -180..180).',
-          httpStatus: 400,
-          retryable: false,
-        });
-      }
-      latitude = parsedCoords.data.lat;
-      longitude = parsedCoords.data.lon;
+      location = parseCoordinatesFromRequest(request);
+    } else {
+      const rounded = roundCoordsForCache(SAN_PEDRO_COORDS.latitude, SAN_PEDRO_COORDS.longitude);
+      location = {
+        latitude: rounded.latitude,
+        longitude: rounded.longitude,
+        isInPba: isInsidePbaBbox(rounded.latitude, rounded.longitude),
+      };
     }
-
-    const rounded = roundCoordsForCache(latitude, longitude);
-    const location = {
-      latitude: rounded.latitude,
-      longitude: rounded.longitude,
-      isInPba: isInsidePbaBbox(rounded.latitude, rounded.longitude),
-    };
 
     const [firmsOutcome, weatherOutcome, aqOutcome] = await Promise.allSettled([
       fetchNasaFirmsPbaFeed(parsedDays.data, env, { fetchImpl }),
