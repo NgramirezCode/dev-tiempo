@@ -1,0 +1,12 @@
+dist/
+coverage/
+playwright-report/
+test-results/
+node_modules/
+package-lock.json
+.vercel/
+docs/
+CHANGELOG.md
+README.md
+AGENTS.md
+CONTRIBUTING.md
