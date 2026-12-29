@@ -3,7 +3,7 @@
 > **PWA personal de clima, calidad del aire/humo, riesgo de inundación e incendios para la Provincia de Buenos Aires (PBA)** — con ubicación inicial en **San Pedro** (`-33.6795, -59.6669`), arquitectura **USD 0** y fuentes abiertas verificadas.
 
 > [!IMPORTANT]
-> **Estado actual del proyecto:** **Fase 2 completada** (Planificación, ADRs, documentación técnica y estructura del repositorio). La implementación de código (Fase 3) comenzará tras la aprobación explícita de esta documentación.
+> **Estado actual del proyecto:** **Fase 3 completada** (Base del MVP, núcleo compartido, proxy BFF con middleware local de Vite, frontend PWA, mapa MapLibre + OpenFreeMap, pruebas y CI). Lista para ejecutar la **Fase 4 – Verificación**.
 
 ---
 
@@ -75,12 +75,27 @@ dev-tiempo/
 
 ---
 
+## Arranque local rápido (`npm install && npm run dev`)
+
+El servidor de desarrollo de Vite incluye un middleware local para `/api/*` conectado a los mismos handlers Web (`Request`/`Response`) de `api/`, por lo que podés levantar frontend + BFF en un solo comando sin iniciar sesión en Vercel CLI:
+
+```bash
+cp .env.example .env.local
+npm install
+npm run dev
+```
+
+- **Frontend + `/api/*` local:** `http://localhost:5173` (también compatible con `npx vercel dev` en `http://localhost:3000`).
+- **Diagnóstico local sin secretos:** `GET /api/health`.
+- Si `FIRMS_MAP_KEY` queda vacía en `.env.local`, `/api/wildfire` y `/api/wildfire/hotspots` degradan de forma tipada (`configStatus: "MISSING_CONFIG"`) sin interrumpir el resto de la aplicación.
+
 ## Configuración de variables de entorno
 
 Copiá [`.env.example`](.env.example) a `.env.local` (ignorado por Git) y completá tus valores locales:
 
 - `FIRMS_MAP_KEY`: clave gratuita de NASA FIRMS solicitada solo con email en https://firms.modaps.eosdis.nasa.gov/api/map_key/ (ver guía detallada en [`docs/04-apis-y-fuentes.md`](docs/04-apis-y-fuentes.md)).
 - `MET_USER_AGENT`: identificador de aplicación con contacto exigido por los Terms of Service de MET Norway.
+- `UPSTREAM_TIMEOUT_MS`: timeout HTTP upstream en milisegundos (por defecto `6000`).
 
 ---
 

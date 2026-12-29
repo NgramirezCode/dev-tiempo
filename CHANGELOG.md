@@ -6,11 +6,16 @@ Todos los cambios relevantes de **dev-tiempo (AlertaClima)** se documentan en es
 
 ## [Unreleased]
 
-### Planificado (Fase 3 y Fase 4 — pendiente de aprobación)
-- Implementación del núcleo compartido (`shared/constants`, `shared/schemas`, `shared/risk`).
-- Implementación del Proxy BFF portable en `api/` (`/api/weather`, `/api/weather/air-quality`, `/api/flood`, `/api/wildfire`, `/api/wildfire/hotspots`, `/api/geocode`).
-- Implementación del frontend PWA React + Vite + TypeScript, mapa interactivo MapLibre + OpenFreeMap y caché offline.
-- Suite de pruebas Vitest + Playwright, CI en GitHub Actions y verificación integral con Lighthouse.
+### Agregado (Fase 3 — Base del MVP, BFF, PWA, Pruebas y CI)
+- **Tooling y calidad:** `package.json`, `tsconfig.json` (`strict: true`, aliases `@/*` y `@shared/*`), Vite + React + TypeScript, `vercel.json`, ESLint (TS + React Hooks + jsx-a11y + reglas de frontera entre capas), Prettier, Vitest, Playwright, Husky, lint-staged y Commitlint.
+- **Núcleo compartido (`shared/`):** Constantes geográficas PBA/San Pedro, TTLs de caché, umbrales de riesgo, códigos WMO, contratos Zod unificados (`WeatherSnapshot`, `AirQualitySnapshot`, `FloodRiskSnapshot`, `WildfireSnapshot` con GeoJSON y `configStatus`, `AlertItem`, `LocationItem`, `DataAttribution`, `RiskAssessment`, `TypedApiError`) y motor determinístico (`floodRisk`, `wildfireRisk`, `estimatedAlerts`, `firmsCsv`, `geo`, `units`, `datetime`).
+- **Proxy BFF portable (`api/`):** Cliente HTTP resiliente (`AbortController` timeout configurable con default `6000 ms`, hasta 2 reintentos con backoff + jitter en `5xx`/red, respeto de `429`/`Retry-After`), cabeceras de seguridad/CORS/`Cache-Control`, endpoints `/api/weather`, `/api/weather/air-quality`, `/api/flood`, `/api/wildfire`, `/api/wildfire/hotspots`, `/api/geocode` y `/api/health`, fallback automático Open-Meteo -> MET Norway y degradación tipada `MISSING_CONFIG` si falta `FIRMS_MAP_KEY`.
+- **Arranque local sin fricción:** Middleware de Vite dev en `vite.config.ts` para servir frontend + `/api/*` directamente con `npm run dev`.
+- **Frontend PWA y Mapa (`src/`):** Módulos `weather` (con badge compacto de aire/humo), `flood`, `wildfire`, `alerts` (con enlace directo al SAT del SMN), `geolocation` (modal `<dialog>`, buscador PBA, favoritos y GPS opt-in), `settings` (tema claro/oscuro/sistema, unidades, atribuciones y borrado local Ley 25.326), mapa diferido `React.lazy` con MapLibre GL JS + OpenFreeMap (`liberty`/`dark`) y vista alternativa en tabla accesible, iconos PWA válidos y Service Worker (`vite-plugin-pwa`).
+- **Testing y CI:** 46 pruebas unitarias, de integración y contrato en Vitest (cobertura > 99 % en líneas en `shared/risk/`), pruebas E2E determinísticas en Playwright y pipeline gratuito en `.github/workflows/ci.yml`.
+
+### Pendiente (Fase 4 — Verificación integral)
+- Auditoría Lighthouse, pruebas visuales en navegador con Artifacts, auditoría de seguridad y redacción de `docs/informe-de-verificacion.md`.
 
 ---
 
