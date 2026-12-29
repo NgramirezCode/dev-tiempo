@@ -409,8 +409,16 @@ export function computeGaugeSubIndex(
 
   if (upstreamInAlert.length >= cfg.upstreamAlertMinStations) {
     bonus += cfg.upstreamWaveBonus;
-    const displayed = upstreamInAlert.slice(-3).map((s) => s.name);
-    const omittedCount = upstreamInAlert.length - displayed.length;
+    const statusPriority = (status: HydrologyStationSnapshot['officialStatus']): number =>
+      status === 'evacuation' ? 0 : 1;
+    const prioritizedUpstream = [...upstreamInAlert].sort(
+      (a, b) =>
+        statusPriority(a.officialStatus) - statusPriority(b.officialStatus) ||
+        b.corridorOrder - a.corridorOrder ||
+        a.distanceKm - b.distanceKm,
+    );
+    const displayed = prioritizedUpstream.slice(0, 3).map((s) => s.name);
+    const omittedCount = prioritizedUpstream.length - displayed.length;
     const namesSummary =
       omittedCount > 0 ? `${displayed.join(', ')} +${omittedCount} más` : displayed.join(', ');
     factors.push({

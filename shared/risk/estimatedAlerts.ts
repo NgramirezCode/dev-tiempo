@@ -45,6 +45,18 @@ const OFFICIAL_SMN_REFERENCE = {
   url: OFFICIAL_URLS.smnAlerts,
 };
 
+const OFFICIAL_PNA_REFERENCE = {
+  organism: 'PNA' as const,
+  label: 'Consultar alturas oficiales en Prefectura Naval (PNA)',
+  url: OFFICIAL_URLS.pnaAlturas,
+};
+
+const OFFICIAL_INA_REFERENCE = {
+  organism: 'INA' as const,
+  label: 'Consultar alertas hidrológicas en INA SIyAH',
+  url: OFFICIAL_URLS.inaPortal,
+};
+
 /**
  * Generador determinístico y transparente de avisos estimados (docs/07-logica-de-riesgo.md §4).
  * Todos los ítems llevan `kind: 'estimated_advisory'` y nunca se presentan como alertas oficiales.
@@ -129,6 +141,7 @@ export function generateEstimatedAlerts(input: EstimatedAlertsInput): AlertItem[
         effectiveUntil,
         locationId: input.locationId,
         officialReference: OFFICIAL_SMN_REFERENCE,
+        officialReferences: [OFFICIAL_SMN_REFERENCE],
         attribution,
       });
     }
@@ -157,6 +170,7 @@ export function generateEstimatedAlerts(input: EstimatedAlertsInput): AlertItem[
         effectiveUntil,
         locationId: input.locationId,
         officialReference: OFFICIAL_SMN_REFERENCE,
+        officialReferences: [OFFICIAL_SMN_REFERENCE],
         attribution,
       });
     }
@@ -199,6 +213,7 @@ export function generateEstimatedAlerts(input: EstimatedAlertsInput): AlertItem[
         effectiveUntil,
         locationId: input.locationId,
         officialReference: OFFICIAL_SMN_REFERENCE,
+        officialReferences: [OFFICIAL_SMN_REFERENCE],
         attribution,
       });
     }
@@ -229,6 +244,7 @@ export function generateEstimatedAlerts(input: EstimatedAlertsInput): AlertItem[
         effectiveUntil,
         locationId: input.locationId,
         officialReference: OFFICIAL_SMN_REFERENCE,
+        officialReferences: [OFFICIAL_SMN_REFERENCE],
         attribution,
       });
     }
@@ -272,7 +288,8 @@ export function generateEstimatedAlerts(input: EstimatedAlertsInput): AlertItem[
       effectiveFrom: input.flood.generatedAt,
       effectiveUntil: null,
       locationId: input.locationId,
-      officialReference: OFFICIAL_SMN_REFERENCE,
+      officialReference: OFFICIAL_PNA_REFERENCE,
+      officialReferences: [OFFICIAL_PNA_REFERENCE, OFFICIAL_INA_REFERENCE],
       attribution,
     });
   }
@@ -322,6 +339,7 @@ export function generateEstimatedAlerts(input: EstimatedAlertsInput): AlertItem[
         effectiveUntil: null,
         locationId: input.locationId,
         officialReference: OFFICIAL_SMN_REFERENCE,
+        officialReferences: [OFFICIAL_SMN_REFERENCE],
         attribution,
       });
     }
@@ -351,6 +369,7 @@ export function generateEstimatedAlerts(input: EstimatedAlertsInput): AlertItem[
       effectiveUntil: null,
       locationId: input.locationId,
       officialReference: OFFICIAL_SMN_REFERENCE,
+      officialReferences: [OFFICIAL_SMN_REFERENCE],
       attribution,
     });
   }

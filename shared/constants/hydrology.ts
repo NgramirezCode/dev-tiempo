@@ -7,7 +7,7 @@
 export interface CorridorStationCatalogEntry {
   readonly unid: number;
   readonly seriesId: number;
-  readonly externalPortId: string;
+  readonly externalPortId: string | null;
   readonly sat2Unid?: number;
   readonly sat2SeriesId?: number;
   readonly name: string;
@@ -29,7 +29,7 @@ export const PARANA_CORRIDOR_STATIONS: readonly CorridorStationCatalogEntry[] = 
   {
     unid: 31,
     seriesId: 31,
-    externalPortId: '260',
+    externalPortId: '250',
     sat2Unid: 5900,
     sat2SeriesId: 29439,
     name: 'Diamante',
@@ -166,7 +166,7 @@ export const PARANA_CORRIDOR_STATIONS: readonly CorridorStationCatalogEntry[] = 
   {
     unid: 45,
     seriesId: 45,
-    externalPortId: '370',
+    externalPortId: '400',
     name: 'Ibicuy',
     river: 'Río Ibicuy / Delta',
     latitude: -33.75,

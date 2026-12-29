@@ -2,6 +2,14 @@ import { z } from 'zod';
 import { OFFICIAL_URLS } from '../constants/sources.js';
 import { DataAttributionSchema, IsoTimestampSchema, RiskLevelSchema } from './common.js';
 
+export const OfficialReferenceSchema = z.object({
+  organism: z.enum(['SMN', 'PNA', 'INA']),
+  label: z.string().min(1),
+  url: z.enum([OFFICIAL_URLS.smnAlerts, OFFICIAL_URLS.pnaAlturas, OFFICIAL_URLS.inaPortal]),
+});
+
+export type OfficialReference = z.infer<typeof OfficialReferenceSchema>;
+
 export const AlertItemSchema = z.object({
   id: z.string(),
   domain: z.enum(['weather', 'flood', 'wildfire', 'air_quality']),
@@ -14,11 +22,8 @@ export const AlertItemSchema = z.object({
   effectiveFrom: IsoTimestampSchema,
   effectiveUntil: IsoTimestampSchema.nullable().optional(),
   locationId: z.string(),
-  officialReference: z.object({
-    organism: z.literal('SMN'),
-    label: z.string(),
-    url: z.literal(OFFICIAL_URLS.smnAlerts),
-  }),
+  officialReference: OfficialReferenceSchema,
+  officialReferences: z.array(OfficialReferenceSchema).min(1).optional(),
   attribution: DataAttributionSchema,
 });
 
