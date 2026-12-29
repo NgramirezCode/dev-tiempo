@@ -305,13 +305,13 @@ export function LocationModal({
                       className="location-select-btn"
                       onClick={() => handleSelect(loc)}
                     >
-                      <div style={{ fontWeight: 600 }}>
+                      <span style={{ display: 'block', fontWeight: 600 }}>
                         {loc.name}
                         {!loc.isInPba ? ' (Fuera de PBA)' : ''}
-                      </div>
-                      <div className="meta-text">
+                      </span>
+                      <span className="meta-text" style={{ display: 'block' }}>
                         {[loc.admin2, loc.admin1].filter(Boolean).join(', ')}
-                      </div>
+                      </span>
                     </button>
                     <button
                       type="button"

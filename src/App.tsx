@@ -232,7 +232,7 @@ export function App() {
               type="button"
               className="location-trigger"
               onClick={() => setLocationModalOpen(true)}
-              aria-label={`${MESSAGES_ES_AR.header.changeLocation}: ${activeLocation.name}`}
+              aria-label={`${activeLocation.name}, ${activeLocation.admin1} — ${MESSAGES_ES_AR.header.changeLocation}`}
             >
               <MapPin size={17} aria-hidden="true" />
               <span className="location-trigger-text">
@@ -336,7 +336,7 @@ export function App() {
               ? `${activeLocation.name}, ${activeLocation.admin1}`
               : `${TAB_TITLES[activeTab]} · ${activeLocation.name}`}
           </h1>
-          {weatherState.refreshing && (
+          {weatherState.refreshing && weatherState.weather && (
             <span className="meta-text">{MESSAGES_ES_AR.header.refreshing}</span>
           )}
         </div>
@@ -347,7 +347,6 @@ export function App() {
           cachedSavedAt={weatherState.cachedSavedAt}
           location={activeLocation}
           weather={weatherState.weather}
-          wildfire={weatherState.wildfire}
           errors={weatherState.errors}
           gpsNotice={gpsNotice}
           onDismissGpsNotice={() => setGpsNotice(null)}
@@ -388,6 +387,14 @@ export function App() {
                 onRetry={() => weatherState.retryDomain('wildfire')}
               />
             </div>
+
+            {weatherState.wildfire?.configStatus === 'MISSING_CONFIG' && (
+              <div className="banner banner-info" role="status">
+                <div className="banner-content">
+                  <span>{MESSAGES_ES_AR.banners.firmsMissingConfig}</span>
+                </div>
+              </div>
+            )}
 
             <AlertsPanel alerts={weatherState.alerts} compact />
           </ErrorBoundary>

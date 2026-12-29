@@ -1,7 +1,6 @@
 import { formatDateTimeAr } from '@shared/risk/datetime';
 import type { LocationItem } from '@shared/schemas/location';
 import type { WeatherSnapshot } from '@shared/schemas/weather';
-import type { WildfireSnapshot } from '@shared/schemas/wildfire';
 import { AlertTriangle, Compass, Info, MapPinOff, RefreshCw, WifiOff } from 'lucide-react';
 import { interpolateMessage, MESSAGES_ES_AR } from '@/i18n/es-AR';
 import type { DomainErrors } from '@/services/useWeatherData';
@@ -12,7 +11,6 @@ interface StatusBannersProps {
   cachedSavedAt: string | null;
   location: LocationItem;
   weather: WeatherSnapshot | null;
-  wildfire: WildfireSnapshot | null;
   errors: DomainErrors;
   gpsNotice: string | null;
   onDismissGpsNotice: () => void;
@@ -30,7 +28,6 @@ export function StatusBanners({
   cachedSavedAt,
   location,
   weather,
-  wildfire,
   errors,
   gpsNotice,
   onDismissGpsNotice,
@@ -44,17 +41,9 @@ export function StatusBanners({
     ) ?? null;
 
   const isFallbackWeather = weather?.attribution.isFallback === true;
-  const isFirmsMissingConfig = wildfire?.configStatus === 'MISSING_CONFIG';
   const showOffline = !isOnline || isShowingCachedOffline;
 
-  if (
-    !showOffline &&
-    location.isInPba &&
-    !isFallbackWeather &&
-    !rateLimitErr &&
-    !gpsNotice &&
-    !isFirmsMissingConfig
-  ) {
+  if (!showOffline && location.isInPba && !isFallbackWeather && !rateLimitErr && !gpsNotice) {
     return null;
   }
 
@@ -111,16 +100,6 @@ export function StatusBanners({
           <div className="banner-content">
             <Info size={18} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
             <span>{MESSAGES_ES_AR.banners.fallbackActive}</span>
-          </div>
-        </div>
-      )}
-
-      {/* Caso borde 5: Falta FIRMS_MAP_KEY (MISSING_CONFIG) */}
-      {isFirmsMissingConfig && (
-        <div className="banner banner-info" role="status">
-          <div className="banner-content">
-            <Info size={18} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
-            <span>{MESSAGES_ES_AR.banners.firmsMissingConfig}</span>
           </div>
         </div>
       )}

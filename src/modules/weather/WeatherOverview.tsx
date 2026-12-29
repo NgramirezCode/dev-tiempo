@@ -45,11 +45,28 @@ export function WeatherOverview({
 }: WeatherOverviewProps) {
   if (loading && !weather) {
     return (
-      <section className="card" aria-busy="true" aria-label="Cargando clima actual">
-        <div className="skeleton" style={{ height: '24px', width: '45%' }} />
-        <div className="skeleton" style={{ height: '64px', width: '100%' }} />
-        <div className="skeleton" style={{ height: '48px', width: '100%' }} />
-      </section>
+      <>
+        <section
+          className="card weather-skeleton-hero"
+          aria-busy="true"
+          aria-label="Cargando clima actual"
+        >
+          <div className="skeleton" style={{ height: '24px', width: '45%' }} />
+          <div className="skeleton" style={{ height: '72px', width: '100%' }} />
+          <div className="skeleton" style={{ height: '48px', width: '100%' }} />
+        </section>
+        <div className="card weather-skeleton-aq" aria-hidden="true">
+          <div className="skeleton" style={{ height: '24px', width: '70%' }} />
+        </div>
+        <section className="card weather-skeleton-hourly" aria-hidden="true">
+          <div className="skeleton" style={{ height: '22px', width: '40%' }} />
+          <div className="skeleton" style={{ height: '140px', width: '100%' }} />
+        </section>
+        <section className="card weather-skeleton-daily" aria-hidden="true">
+          <div className="skeleton" style={{ height: '22px', width: '35%' }} />
+          <div className="skeleton" style={{ height: '290px', width: '100%' }} />
+        </section>
+      </>
     );
   }
 
@@ -133,13 +150,8 @@ export function WeatherOverview({
       </section>
 
       {/* Badge / tarjeta compacta de Calidad del Aire y Humo en portada (RF-07) */}
-      <button
-        type="button"
-        className="aq-compact-card"
-        onClick={onOpenSmokeDetail}
-        aria-label="Abrir detalle de calidad del aire y humo"
-      >
-        <div className="aq-compact-metrics">
+      <button type="button" className="aq-compact-card" onClick={onOpenSmokeDetail}>
+        <span className="aq-compact-metrics">
           <span className="card-title-row">
             <Wind size={18} aria-hidden="true" />
             <strong>{MESSAGES_ES_AR.weather.airQualityTitle}:</strong>
@@ -163,7 +175,7 @@ export function WeatherOverview({
                 : MESSAGES_ES_AR.common.loading}
             </span>
           )}
-        </div>
+        </span>
         <span className="card-title-row" style={{ color: 'var(--primary)', fontWeight: 600 }}>
           <span>{MESSAGES_ES_AR.weather.viewSmokeDetail}</span>
           <ChevronRight size={16} aria-hidden="true" />

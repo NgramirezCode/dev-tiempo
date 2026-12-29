@@ -136,12 +136,12 @@ export function SettingsView({
                 className="location-select-btn"
                 onClick={() => onSelectLocation(fav)}
               >
-                <div style={{ fontWeight: 600 }}>
+                <span style={{ display: 'block', fontWeight: 600 }}>
                   {fav.name} {fav.id === DEFAULT_LOCATION_DATA.id ? '(Por defecto)' : ''}
-                </div>
-                <div className="meta-text">
+                </span>
+                <span className="meta-text" style={{ display: 'block' }}>
                   {[fav.admin2, fav.admin1].filter(Boolean).join(', ')}
-                </div>
+                </span>
               </button>
               {fav.id !== DEFAULT_LOCATION_DATA.id && (
                 <button

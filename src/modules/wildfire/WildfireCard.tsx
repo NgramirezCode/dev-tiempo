@@ -22,10 +22,15 @@ export function WildfireCard({
 }: WildfireCardProps) {
   if (loading && !wildfire) {
     return (
-      <section className="card" aria-busy="true" aria-label="Cargando riesgo de incendios">
-        <div className="skeleton" style={{ height: '22px', width: '60%' }} />
-        <div className="skeleton" style={{ height: '32px', width: '40%' }} />
-        <div className="skeleton" style={{ height: '36px', width: '100%' }} />
+      <section
+        className="card"
+        aria-busy="true"
+        aria-label="Cargando riesgo de incendios"
+        style={{ minHeight: '152px' }}
+      >
+        <div className="skeleton" style={{ height: '24px', width: '60%' }} />
+        <div className="skeleton" style={{ height: '44px', width: '100%' }} />
+        <div className="skeleton" style={{ height: '22px', width: '100%' }} />
       </section>
     );
   }
@@ -53,16 +58,13 @@ export function WildfireCard({
   const firmsDisabled = wildfire.configStatus === 'MISSING_CONFIG';
 
   return (
-    <button
-      type="button"
-      className="card card-interactive"
-      onClick={onOpenDetail}
-      aria-label="Riesgo de incendios y humo, abrir detalle"
-    >
+    <section className="card card-interactive-section" aria-labelledby="wildfire-card-heading">
       <div className="card-header" style={{ width: '100%' }}>
         <span className="card-title-row">
           <Flame size={18} aria-hidden="true" />
-          <h2 style={{ fontSize: '1rem' }}>{MESSAGES_ES_AR.wildfire.title}</h2>
+          <h2 id="wildfire-card-heading" style={{ fontSize: '1rem' }}>
+            {MESSAGES_ES_AR.wildfire.title}
+          </h2>
         </span>
         <RiskBadge level={wildfire.level} />
       </div>
@@ -101,18 +103,16 @@ export function WildfireCard({
             ? `Foco más cercano: ${formatDistanceKm(wildfire.nearbyCounts.nearestHotspotKm)}`
             : `Puntaje estimado: ${wildfire.score}/100`}
         </span>
-        <span
-          style={{
-            color: 'var(--primary)',
-            fontWeight: 600,
-            display: 'inline-flex',
-            alignItems: 'center',
-          }}
+        <button
+          type="button"
+          className="card-stretched-btn"
+          onClick={onOpenDetail}
+          aria-label="Ver detalle de riesgo de incendios y humo"
         >
-          {MESSAGES_ES_AR.common.viewDetail}
+          <span>{MESSAGES_ES_AR.common.viewDetail}</span>
           <ChevronRight size={15} aria-hidden="true" />
-        </span>
+        </button>
       </div>
-    </button>
+    </section>
   );
 }

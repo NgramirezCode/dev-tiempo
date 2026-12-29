@@ -339,14 +339,45 @@ select {
   gap: var(--space-3);
 }
 
-.card-interactive {
+.card-interactive,
+.card-interactive-section {
+  position: relative;
   cursor: pointer;
   text-align: left;
   width: 100%;
 }
 
-.card-interactive:hover {
+.card-interactive:hover,
+.card-interactive-section:hover {
   border-color: var(--primary);
+}
+
+.card-interactive-section:has(.card-stretched-btn:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.card-stretched-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.card-stretched-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-lg);
+}
+
+.card-stretched-btn:focus-visible {
+  outline: none;
 }
 
 .card-header {
@@ -584,13 +615,17 @@ select {
 
 .daily-row {
   display: grid;
-  grid-template-columns: minmax(90px, 1.2fr) auto minmax(92px, 1fr) minmax(70px, 0.8fr);
+  grid-template-columns: minmax(86px, 1.15fr) auto minmax(84px, 1fr) auto;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
   background-color: var(--surface-subtle);
   font-size: 0.875rem;
+}
+
+.daily-row > :last-child {
+  white-space: nowrap;
 }
 
 /* Listas de factores y limitaciones */
@@ -981,7 +1016,33 @@ dialog.app-dialog::backdrop {
   color: var(--primary-fg);
 }
 
-/* Skeletons estables (evita CLS) */
+/* Skeletons estables responsivos (minimiza CLS en móvil y escritorio) */
+.weather-skeleton-hero {
+  min-height: 310px;
+}
+
+.weather-skeleton-aq {
+  min-height: 118px;
+}
+
+.weather-skeleton-hourly {
+  min-height: 234px;
+}
+
+.weather-skeleton-daily {
+  min-height: 368px;
+}
+
+@media (min-width: 600px) {
+  .weather-skeleton-hero {
+    min-height: 214px;
+  }
+
+  .weather-skeleton-aq {
+    min-height: 58px;
+  }
+}
+
 .skeleton {
   background: linear-gradient(
     90deg,

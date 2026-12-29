@@ -16,10 +16,15 @@ interface FloodCardProps {
 export function FloodCard({ flood, loading, error, onOpenDetail, onRetry }: FloodCardProps) {
   if (loading && !flood) {
     return (
-      <section className="card" aria-busy="true" aria-label="Cargando riesgo de inundación">
-        <div className="skeleton" style={{ height: '22px', width: '60%' }} />
-        <div className="skeleton" style={{ height: '32px', width: '40%' }} />
-        <div className="skeleton" style={{ height: '36px', width: '100%' }} />
+      <section
+        className="card"
+        aria-busy="true"
+        aria-label="Cargando riesgo de inundación"
+        style={{ minHeight: '152px' }}
+      >
+        <div className="skeleton" style={{ height: '24px', width: '60%' }} />
+        <div className="skeleton" style={{ height: '44px', width: '100%' }} />
+        <div className="skeleton" style={{ height: '22px', width: '100%' }} />
       </section>
     );
   }
@@ -45,16 +50,13 @@ export function FloodCard({ flood, loading, error, onOpenDetail, onRetry }: Floo
   }
 
   return (
-    <button
-      type="button"
-      className="card card-interactive"
-      onClick={onOpenDetail}
-      aria-label={`Riesgo de inundación, abrir detalle`}
-    >
+    <section className="card card-interactive-section" aria-labelledby="flood-card-heading">
       <div className="card-header" style={{ width: '100%' }}>
         <span className="card-title-row">
           <Waves size={18} aria-hidden="true" />
-          <h2 style={{ fontSize: '1rem' }}>{MESSAGES_ES_AR.flood.title}</h2>
+          <h2 id="flood-card-heading" style={{ fontSize: '1rem' }}>
+            {MESSAGES_ES_AR.flood.title}
+          </h2>
         </span>
         <RiskBadge level={flood.level} />
       </div>
@@ -89,18 +91,16 @@ export function FloodCard({ flood, loading, error, onOpenDetail, onRetry }: Floo
         }}
       >
         <span>Puntaje estimado: {flood.score}/100</span>
-        <span
-          style={{
-            color: 'var(--primary)',
-            fontWeight: 600,
-            display: 'inline-flex',
-            alignItems: 'center',
-          }}
+        <button
+          type="button"
+          className="card-stretched-btn"
+          onClick={onOpenDetail}
+          aria-label="Ver detalle de riesgo de inundación"
         >
-          {MESSAGES_ES_AR.common.viewDetail}
+          <span>{MESSAGES_ES_AR.common.viewDetail}</span>
           <ChevronRight size={15} aria-hidden="true" />
-        </span>
+        </button>
       </div>
-    </button>
+    </section>
   );
 }
