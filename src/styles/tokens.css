@@ -1,0 +1,154 @@
+/*
+ * Sistema de tokens WCAG 2.1 AA verificados matemáticamente (docs/06-diseno-ux-ui.md).
+ * Soporta preferencia del sistema (`color-scheme: light dark`) y override explícito vía [data-theme].
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* Tipografía de sistema rápida sin descargas bloqueantes (< 3 s en 4G) */
+  --font-sans:
+    Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  /* Espaciado base 4 px */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  /* Radios */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.75rem;
+  --radius-pill: 9999px;
+
+  /* Modo Claro (por defecto — OpenFreeMap liberty) */
+  --bg: #f8fafc;
+  --surface: #ffffff;
+  --surface-subtle: #f1f5f9;
+  --border: #cbd5e1;
+  --border-subtle: #e2e8f0;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #475569;
+  --primary: #0369a1;
+  --primary-hover: #075985;
+  --primary-fg: #ffffff;
+  --focus-ring: #0369a1;
+
+  /* Semáforo de riesgo (contraste AAA/AA+ verificado en docs/06) */
+  --risk-low-bg: #ecfdf5;
+  --risk-low-fg: #065f46;
+  --risk-low-border: #10b981;
+
+  --risk-moderate-bg: #fffbeb;
+  --risk-moderate-fg: #92400e;
+  --risk-moderate-border: #d97706;
+
+  --risk-high-bg: #fff7ed;
+  --risk-high-fg: #9a3412;
+  --risk-high-border: #ea580c;
+
+  --risk-very-high-bg: #fef2f2;
+  --risk-very-high-fg: #991b1b;
+  --risk-very-high-border: #dc2626;
+
+  --info-bg: #e0f2fe;
+  --info-fg: #0c4a6e;
+  --info-border: #0284c7;
+
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.08);
+  --backdrop: rgba(15, 23, 42, 0.55);
+
+  accent-color: var(--primary);
+}
+
+/* Preferencia automática del sistema cuando no hay override explícito */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #0b1120;
+    --surface: #111827;
+    --surface-subtle: #1e293b;
+    --border: #334155;
+    --border-subtle: #1f2937;
+    --text-primary: #f1f5f9;
+    --text-secondary: #cbd5e1;
+    --text-muted: #94a3b8;
+    --primary: #38bdf8;
+    --primary-hover: #7dd3fc;
+    --primary-fg: #0b1120;
+    --focus-ring: #38bdf8;
+
+    --risk-low-bg: #064e3b;
+    --risk-low-fg: #a7f3d0;
+    --risk-low-border: #34d399;
+
+    --risk-moderate-bg: #451a03;
+    --risk-moderate-fg: #fde68a;
+    --risk-moderate-border: #fbbf24;
+
+    --risk-high-bg: #431407;
+    --risk-high-fg: #fed7aa;
+    --risk-high-border: #fb923c;
+
+    --risk-very-high-bg: #450a0a;
+    --risk-very-high-fg: #fecaca;
+    --risk-very-high-border: #f87171;
+
+    --info-bg: #082f49;
+    --info-fg: #bae6fd;
+    --info-border: #38bdf8;
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.45);
+    --backdrop: rgba(2, 6, 23, 0.72);
+  }
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0b1120;
+  --surface: #111827;
+  --surface-subtle: #1e293b;
+  --border: #334155;
+  --border-subtle: #1f2937;
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --primary: #38bdf8;
+  --primary-hover: #7dd3fc;
+  --primary-fg: #0b1120;
+  --focus-ring: #38bdf8;
+
+  --risk-low-bg: #064e3b;
+  --risk-low-fg: #a7f3d0;
+  --risk-low-border: #34d399;
+
+  --risk-moderate-bg: #451a03;
+  --risk-moderate-fg: #fde68a;
+  --risk-moderate-border: #fbbf24;
+
+  --risk-high-bg: #431407;
+  --risk-high-fg: #fed7aa;
+  --risk-high-border: #fb923c;
+
+  --risk-very-high-bg: #450a0a;
+  --risk-very-high-fg: #fecaca;
+  --risk-very-high-border: #f87171;
+
+  --info-bg: #082f49;
+  --info-fg: #bae6fd;
+  --info-border: #38bdf8;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --backdrop: rgba(2, 6, 23, 0.72);
+}
