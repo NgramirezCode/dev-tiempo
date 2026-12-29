@@ -1,0 +1,459 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// Bloquear SW en E2E determinístico para que page.route intercepte siempre /api/* sin race condition
+test.use({ serviceWorkers: 'block' });
+
+const NOW_ISO = '2026-12-29T15:00:00Z';
+
+const MOCK_WEATHER = {
+  location: {
+    latitude: -33.68,
+    longitude: -59.67,
+    timezone: 'America/Argentina/Buenos_Aires',
+    isInPba: true,
+  },
+  current: {
+    time: '2026-12-29T12:00:00-03:00',
+    temperatureC: 28.4,
+    apparentTemperatureC: 30.1,
+    relativeHumidityPct: 54,
+    precipitationMm: 0,
+    windSpeedKmh: 22,
+    windDirectionDeg: 45,
+    windGustsKmh: 66,
+    weatherCode: 96,
+    conditionLabelEs: 'Tormenta eléctrica con granizo débil',
+    isDay: true,
+  },
+  hourly: [
+    {
+      time: '2026-12-29T12:00:00-03:00',
+      temperatureC: 28.4,
+      precipitationProbabilityPct: 70,
+      precipitationMm: 2.5,
+      windSpeedKmh: 22,
+      weatherCode: 96,
+    },
+    {
+      time: '2026-12-29T13:00:00-03:00',
+      temperatureC: 29.0,
+      precipitationProbabilityPct: 40,
+      precipitationMm: 0.4,
+      windSpeedKmh: 19,
+      weatherCode: 3,
+    },
+  ],
+  daily: [
+    {
+      date: '2026-12-29',
+      weatherCode: 96,
+      temperatureMaxC: 31.2,
+      temperatureMinC: 19.5,
+      precipitationSumMm: 18.4,
+      precipitationProbabilityMaxPct: 85,
+      windSpeedMaxKmh: 30,
+      windGustsMaxKmh: 66,
+    },
+    {
+      date: '2026-12-30',
+      weatherCode: 1,
+      temperatureMaxC: 26.8,
+      temperatureMinC: 15.2,
+      precipitationSumMm: 0,
+      precipitationProbabilityMaxPct: 5,
+      windSpeedMaxKmh: 16,
+      windGustsMaxKmh: 25,
+    },
+  ],
+  precipitationSummary: {
+    last24hMm: 14.2,
+    last72hMm: 22.0,
+    last7dMm: 35.0,
+    next24hMm: 18.4,
+    next72hMm: 20.0,
+    daysWithoutSignificantRain: 1,
+  },
+  airQuality: {
+    location: { latitude: -33.68, longitude: -59.67, isInPba: true },
+    current: {
+      time: '2026-12-29T12:00:00-03:00',
+      pm25: 18.4,
+      pm10: 26.2,
+      carbonMonoxide: 215,
+      usAqi: 64,
+      europeanAqi: 42,
+      category: 'moderate',
+      categoryLabelEs: 'Moderada',
+    },
+    hourly: [
+      { time: '2026-12-29T12:00:00-03:00', pm25: 18.4, usAqi: 64 },
+      { time: '2026-12-29T13:00:00-03:00', pm25: 16.0, usAqi: 59 },
+    ],
+    status: 'ok',
+    attribution: {
+      sourceId: 'open-meteo-air-quality',
+      sourceName: 'Open-Meteo Air Quality (Copernicus CAMS)',
+      license: 'CC BY 4.0',
+      licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+      sourceUrl: 'https://open-meteo.com/en/docs/air-quality-api',
+      fetchedAt: NOW_ISO,
+      dataTimestamp: '2026-12-29T12:00:00-03:00',
+      isFallback: false,
+      isStale: false,
+    },
+    generatedAt: NOW_ISO,
+  },
+  status: 'ok',
+  attribution: {
+    sourceId: 'open-meteo-forecast',
+    sourceName: 'Open-Meteo Forecast',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    sourceUrl: 'https://open-meteo.com/',
+    fetchedAt: NOW_ISO,
+    dataTimestamp: '2026-12-29T12:00:00-03:00',
+    isFallback: false,
+    isStale: false,
+  },
+  generatedAt: NOW_ISO,
+};
+
+const MOCK_FLOOD = {
+  location: { latitude: -33.68, longitude: -59.67, isInPba: true },
+  level: 'moderate',
+  score: 38,
+  pluvialSubIndex: 22,
+  fluvialSubIndex: 35,
+  fluvialApplicable: true,
+  pluvialMetrics: { rain24hMm: 18.4, rain72hMm: 32.6, rain7dAntecedentMm: 35.0 },
+  fluvialMetrics: {
+    currentDischargeM3s: 19200,
+    peakForecast7dM3s: 20500,
+    peakForecastDate: '2026-12-31',
+    baselineP50M3s: 14000,
+    baselineP75M3s: 18600,
+    baselineP90M3s: 29300,
+    baselineMaxM3s: 42657,
+    ratioToMedian: 1.46,
+    trend3dPct: 6.2,
+  },
+  dischargeSeries: [
+    {
+      date: '2026-12-28',
+      dischargeM3s: 18900,
+      ensembleP75M3s: 19000,
+      ensembleMaxM3s: 19200,
+      isForecast: false,
+    },
+    {
+      date: '2026-12-29',
+      dischargeM3s: 19200,
+      ensembleP75M3s: 19600,
+      ensembleMaxM3s: 20100,
+      isForecast: true,
+    },
+  ],
+  factors: [
+    {
+      id: 'fluvial-peak-7d',
+      domain: 'fluvial',
+      label: 'Caudal pico previsto 7 días vs. mediana anual (GloFAS)',
+      valueFormatted: '20.500 m³/s (1,46× p50)',
+      impact: 'moderate',
+    },
+  ],
+  limitations: ['GloFAS v4 (5 km) no modela desagües urbanos.'],
+  disclaimer: 'Herramienta informativa personal. No reemplaza al SMN ni Defensa Civil.',
+  status: 'ok',
+  attributions: [
+    {
+      sourceId: 'open-meteo-flood',
+      sourceName: 'Open-Meteo Flood (Copernicus GloFAS v4)',
+      license: 'CC BY 4.0',
+      licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+      sourceUrl: 'https://open-meteo.com/en/docs/flood-api',
+      fetchedAt: NOW_ISO,
+      dataTimestamp: '2026-12-29T00:00:00Z',
+      isFallback: false,
+      isStale: false,
+    },
+  ],
+  generatedAt: NOW_ISO,
+};
+
+const MOCK_WILDFIRE = {
+  location: { latitude: -33.68, longitude: -59.67, isInPba: true },
+  level: 'high',
+  score: 64,
+  configStatus: 'OK',
+  meteorologicalSubIndex: 35,
+  hotspotSubIndex: 62,
+  smokeSubIndex: 31,
+  rule303030: {
+    temperatureC: 28.4,
+    humidityPct: 54,
+    windSpeedKmh: 22,
+    tempOver30: false,
+    humidityUnder30: false,
+    windOver30: false,
+    conditionsMet: 0,
+  },
+  dryDaysCount: 1,
+  nearbyCounts: {
+    within15kmTotal: 1,
+    within15kmReliable: 1,
+    within50kmTotal: 2,
+    within50kmReliable: 2,
+    nearestHotspotKm: 11.4,
+  },
+  hotspots: [
+    {
+      id: 'NOAA-20:-33.6000:-59.5800:2026-12-29:1400',
+      latitude: -33.6,
+      longitude: -59.58,
+      acquiredAt: '2026-12-29T14:00:00Z',
+      acqDate: '2026-12-29',
+      acqTime: '1400',
+      satellite: 'NOAA-20',
+      instrument: 'VIIRS',
+      confidence: 'high',
+      frpMw: 28.4,
+      brightTi4K: 348.7,
+      dayNight: 'D',
+      distanceKm: 11.4,
+      bearingDeg: 42,
+    },
+  ],
+  geojson: {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        id: 'NOAA-20:-33.6000:-59.5800:2026-12-29:1400',
+        geometry: { type: 'Point', coordinates: [-59.58, -33.6] },
+        properties: {
+          id: 'NOAA-20:-33.6000:-59.5800:2026-12-29:1400',
+          acquiredAt: '2026-12-29T14:00:00Z',
+          acqDate: '2026-12-29',
+          acqTime: '1400',
+          satellite: 'NOAA-20',
+          instrument: 'VIIRS',
+          confidence: 'high',
+          frpMw: 28.4,
+          brightTi4K: 348.7,
+          dayNight: 'D',
+          distanceKm: 11.4,
+          bearingDeg: 42,
+        },
+      },
+    ],
+  },
+  smokeMetrics: { pm25: 18.4, pm10: 26.2, carbonMonoxide: 215, usAqi: 64 },
+  factors: [
+    {
+      id: 'hotspots-15km',
+      domain: 'hotspots',
+      label: 'Focos satelitales VIIRS en radio de 15 km',
+      valueFormatted: '1 total (1 alta/nominal) · más cercano 11 km',
+      impact: 'high',
+    },
+  ],
+  limitations: ['La nubosidad densa puede ocultar focos activos.'],
+  disclaimer: 'Herramienta informativa personal. No reemplaza al SMN ni Bomberos.',
+  status: 'ok',
+  attributions: [
+    {
+      sourceId: 'nasa-firms-viirs',
+      sourceName: 'NASA FIRMS (VIIRS NRT)',
+      license: 'NASA EOSDIS LANCE',
+      licenseUrl: 'https://www.earthdata.nasa.gov/data/tools/firms/faq',
+      sourceUrl: 'https://firms.modaps.eosdis.nasa.gov/',
+      fetchedAt: NOW_ISO,
+      dataTimestamp: '2026-12-29T14:00:00Z',
+      isFallback: false,
+      isStale: false,
+    },
+  ],
+  generatedAt: NOW_ISO,
+};
+
+const MOCK_GEOCODE_ZARATE = {
+  query: 'Zárate',
+  results: [
+    {
+      id: 'om-3427208',
+      name: 'Zárate',
+      admin1: 'Buenos Aires',
+      admin2: 'Partido de Zárate',
+      countryCode: 'AR',
+      latitude: -34.0981,
+      longitude: -59.0286,
+      timezone: 'America/Argentina/Buenos_Aires',
+      elevationM: 28,
+      population: 98522,
+      isInPba: true,
+      isDefault: false,
+      isFavorite: false,
+    },
+    {
+      id: 'om-3860259',
+      name: 'Córdoba',
+      admin1: 'Córdoba',
+      admin2: 'Capital',
+      countryCode: 'AR',
+      latitude: -31.4201,
+      longitude: -64.1888,
+      timezone: 'America/Argentina/Cordoba',
+      elevationM: 400,
+      population: 1329604,
+      isInPba: false,
+      isDefault: false,
+      isFavorite: false,
+    },
+  ],
+  status: 'ok',
+  attribution: {
+    sourceId: 'open-meteo-geocoding',
+    sourceName: 'Open-Meteo Geocoding',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    sourceUrl: 'https://open-meteo.com/en/docs/geocoding-api',
+    fetchedAt: NOW_ISO,
+    dataTimestamp: NOW_ISO,
+    isFallback: false,
+    isStale: false,
+  },
+  generatedAt: NOW_ISO,
+};
+
+async function setupDeterministicApiMocks(page: Page) {
+  await page.route(/\/api\/weather\?/, async (route) => {
+    await route.fulfill({ json: MOCK_WEATHER });
+  });
+  await page.route(/\/api\/weather\/air-quality\?/, async (route) => {
+    await route.fulfill({ json: MOCK_WEATHER.airQuality });
+  });
+  await page.route(/\/api\/flood\?/, async (route) => {
+    await route.fulfill({ json: MOCK_FLOOD });
+  });
+  await page.route(/\/api\/wildfire\?/, async (route) => {
+    await route.fulfill({ json: MOCK_WILDFIRE });
+  });
+  await page.route(/\/api\/geocode\?/, async (route) => {
+    await route.fulfill({ json: MOCK_GEOCODE_ZARATE });
+  });
+  // Simular fallo de teselas OpenFreeMap en entorno aislado para probar vista en tabla determinística
+  await page.route(/https:\/\/tiles\.openfreemap\.org\//, async (route) => {
+    await route.abort();
+  });
+}
+
+test('Flujo principal completo: San Pedro, riesgos, mapa, favoritos, tema oscuro, unidades y offline', async ({
+  page,
+  context,
+}) => {
+  await setupDeterministicApiMocks(page);
+
+  // 1. Carga inicial por defecto en San Pedro
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('San Pedro, Buenos Aires');
+  await expect(page.getByText('28,4 °C')).toBeVisible();
+  await expect(page.getByText(/US AQI 64/)).toBeVisible();
+  await expect(page.getByText(/PM2\.5 18,4 μg\/m³/)).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Riesgo de Inundación', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Incendios y Humo', exact: true })).toBeVisible();
+  await expect(page.getByText(/Open-Meteo Forecast/)).toBeVisible();
+  await expect(page.getByText(/UTC-3/).first()).toBeVisible();
+
+  // Verificar enlace oficial al SAT del SMN y rótulo de aviso estimado
+  const smnLink = page.locator('a[href="https://www.smn.gob.ar/alertas"]').first();
+  await expect(smnLink).toBeVisible();
+  await expect(page.getByText('Aviso estimado (no oficial)').first()).toBeVisible();
+
+  // 2. Navegar a Mapa y probar conmutación de capas + vista accesible en tabla
+  await page.getByRole('button', { name: 'Mapa' }).click();
+  await expect(page.getByRole('heading', { name: /Mapa interactivo PBA/ })).toBeVisible();
+
+  const hotspotsLayerBtn = page.getByRole('button', { name: /Focos FIRMS/ });
+  await expect(hotspotsLayerBtn).toHaveAttribute('aria-pressed', 'true');
+  await hotspotsLayerBtn.click();
+  await expect(hotspotsLayerBtn).toHaveAttribute('aria-pressed', 'false');
+  await hotspotsLayerBtn.click();
+
+  // Verificar que la tabla accesible muestra el foco VIIRS NOAA-20 (fallback automático o toggle)
+  await expect(page.getByText('NOAA-20')).toBeVisible();
+
+  // 3. Buscar otra localidad de PBA (Zárate), guardarla en favoritos y seleccionar
+  await page.getByRole('button', { name: /Cambiar ubicación/ }).click();
+  const searchBox = page.getByRole('searchbox');
+  await searchBox.fill('Zárate');
+  await expect(page.getByRole('button', { name: 'Guardar Zárate en favoritos' })).toBeVisible();
+  await page.getByRole('button', { name: 'Guardar Zárate en favoritos' }).click();
+  await page.getByRole('button', { name: /Zárate.*Partido de Zárate/ }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Zárate');
+
+  // 4. Cambiar a tema oscuro y unidades (°F y m/s) en Ajustes
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
+  await page.getByRole('button', { name: 'Oscuro', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('button', { name: '°F (Fahrenheit)', exact: true }).click();
+  await page.getByRole('button', { name: 'm/s', exact: true }).click();
+
+  // Volver a Inicio y confirmar unidades convertidas (28.4 °C = 83,1 °F)
+  await page.getByRole('button', { name: 'Inicio', exact: true }).click();
+  await expect(page.getByText('83,1 °F')).toBeVisible();
+
+  // 5. Recargar para comprobar persistencia de favoritos, tema y ubicación
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Zárate');
+
+  // 6. Simular modo offline y verificar banner + snapshot en caché local
+  await context.setOffline(true);
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await expect(page.getByText(/Sin conexión a internet/)).toBeVisible();
+  await expect(page.getByText(/Mostrando los últimos datos guardados/)).toBeVisible();
+  await expect(page.getByText('83,1 °F')).toBeVisible();
+});
+
+test('Casos borde: zona fuera de PBA con retorno a San Pedro y GPS denegado sin bloqueo', async ({
+  page,
+}) => {
+  await setupDeterministicApiMocks(page);
+
+  // Simular GPS denegado (PERMISSION_DENIED)
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: (_ok: PositionCallback, err: PositionErrorCallback) => {
+          err({
+            code: 1,
+            message: 'User denied Geolocation',
+            PERMISSION_DENIED: 1,
+            POSITION_UNAVAILABLE: 2,
+            TIMEOUT: 3,
+          } as GeolocationPositionError);
+        },
+      },
+    });
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('San Pedro');
+
+  // Pulsar GPS opt-in -> aviso amigable sin bloquear San Pedro
+  await page.getByRole('button', { name: 'Usar mi ubicación (GPS)' }).click();
+  await expect(page.getByText(/No pudimos acceder a tu ubicación GPS/)).toBeVisible();
+
+  // Buscar y elegir Córdoba (fuera de PBA) -> banner fuera de PBA + botón "Volver a San Pedro"
+  await page.getByRole('button', { name: /Cambiar ubicación/ }).click();
+  await page.getByRole('searchbox').fill('Córdoba');
+  await page.getByRole('button', { name: /Córdoba.*Fuera de PBA/ }).click();
+  await expect(page.getByText(/Ubicación fuera de la Provincia de Buenos Aires/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Volver a San Pedro' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('San Pedro, Buenos Aires');
+});

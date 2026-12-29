@@ -1,0 +1,264 @@
+import { SOURCE_CATALOG } from '@shared/constants/sources';
+import {
+  computeHotspotSubIndex,
+  computeMeteorologicalSubIndex,
+  computeSmokeSubIndex,
+  evaluateWildfireRisk,
+} from '@shared/risk/wildfireRisk';
+import type { DataAttribution } from '@shared/schemas/common';
+import type { FireHotspot } from '@shared/schemas/wildfire';
+import { describe, expect, it } from 'vitest';
+
+const SAMPLE_ATTR: DataAttribution = {
+  sourceId: 'nasa-firms-viirs',
+  sourceName: SOURCE_CATALOG['nasa-firms-viirs'].sourceName,
+  license: SOURCE_CATALOG['nasa-firms-viirs'].license,
+  licenseUrl: SOURCE_CATALOG['nasa-firms-viirs'].licenseUrl,
+  sourceUrl: SOURCE_CATALOG['nasa-firms-viirs'].sourceUrl,
+  fetchedAt: '2026-12-29T15:00:00Z',
+  dataTimestamp: '2026-12-29T15:00:00Z',
+  isFallback: false,
+  isStale: false,
+};
+
+const SAN_PEDRO_LOC = { latitude: -33.68, longitude: -59.67, isInPba: true };
+
+function makeHotspot(
+  id: string,
+  lat: number,
+  lon: number,
+  confidence: FireHotspot['confidence'],
+  frpMw = 15,
+): FireHotspot {
+  return {
+    id,
+    latitude: lat,
+    longitude: lon,
+    acquiredAt: '2026-12-29T12:00:00Z',
+    acqDate: '2026-12-29',
+    acqTime: '1200',
+    satellite: 'NOAA-20',
+    instrument: 'VIIRS',
+    confidence,
+    frpMw,
+    brightTi4K: 340,
+    dayNight: 'D',
+  };
+}
+
+describe('Motor determinístico de riesgo de incendios y humo (shared/risk/wildfireRisk)', () => {
+  it('impone piso mínimo 75 (very_high) al cumplirse la regla 30-30-30 completa', () => {
+    const meteo = computeMeteorologicalSubIndex({
+      temperatureC: 33,
+      relativeHumidityPct: 24,
+      windSpeedKmh: 35,
+      windGustsKmh: 45,
+      dryDaysCount: 1,
+      last7dMm: 10,
+    });
+
+    expect(meteo.rule303030.conditionsMet).toBe(3);
+    expect(meteo.subIndex).toBeGreaterThanOrEqual(75);
+  });
+
+  it('pondera déficit hídrico de 7 días secos incluso con temperatura moderada', () => {
+    const meteo = computeMeteorologicalSubIndex({
+      temperatureC: 27,
+      relativeHumidityPct: 45,
+      windSpeedKmh: 20,
+      dryDaysCount: 7,
+      last7dMm: 1.5,
+    });
+
+    expect(meteo.subIndex).toBeGreaterThanOrEqual(45);
+    expect(meteo.factors.some((f) => f.id === 'wildfire-dry-days')).toBe(true);
+  });
+
+  it('atenúa un foco low aislado a 8 km a nivel moderate (28), nunca high ni very_high', () => {
+    // ~8 km al NE de San Pedro
+    const spot = makeHotspot('low-1', -33.62, -59.62, 'low', 8);
+    const res = computeHotspotSubIndex([spot], SAN_PEDRO_LOC, true);
+
+    expect(res.nearbyCounts.within15kmTotal).toBe(1);
+    expect(res.nearbyCounts.within15kmReliable).toBe(0);
+    expect(res.subIndex).toBe(28);
+  });
+
+  it('clasifica como high (62) con 1 foco nominal/high a <= 15 km con FRP normal', () => {
+    const spot = makeHotspot('nom-1', -33.61, -59.61, 'nominal', 18);
+    const res = computeHotspotSubIndex([spot], SAN_PEDRO_LOC, true);
+
+    expect(res.subIndex).toBe(62);
+  });
+
+  it('clasifica como very_high (>= 85) con 3 focos nominal/high a ~10 km en islas del Delta', () => {
+    const spots = [
+      makeHotspot('h1', -33.6, -59.6, 'high', 25),
+      makeHotspot('h2', -33.61, -59.59, 'nominal', 22),
+      makeHotspot('h3', -33.62, -59.58, 'high', 30),
+    ];
+    const res = computeHotspotSubIndex(spots, SAN_PEDRO_LOC, true);
+
+    expect(res.nearbyCounts.within15kmReliable).toBe(3);
+    expect(res.subIndex).toBeGreaterThanOrEqual(85);
+  });
+
+  it('clasifica como very_high con 1 foco high cercano de alta potencia radiativa (FRP >= 50 MW)', () => {
+    const spot = makeHotspot('frp-1', -33.61, -59.61, 'high', 65);
+    const res = computeHotspotSubIndex([spot], SAN_PEDRO_LOC, true);
+
+    expect(res.subIndex).toBeGreaterThanOrEqual(85);
+  });
+
+  it('evalúa correctamente todos los tramos regionales entre 15 y 50 km', () => {
+    // ~32 km al SE de San Pedro
+    const light = computeHotspotSubIndex(
+      [makeHotspot('r1', -33.92, -59.48, 'low')],
+      SAN_PEDRO_LOC,
+      true,
+    );
+    expect(light.subIndex).toBe(15);
+
+    const mod = computeHotspotSubIndex(
+      [makeHotspot('r2', -33.92, -59.48, 'high'), makeHotspot('r3', -33.93, -59.47, 'nominal')],
+      SAN_PEDRO_LOC,
+      true,
+    );
+    expect(mod.subIndex).toBe(32);
+
+    const heavySpots = Array.from({ length: 4 }, (_, i) =>
+      makeHotspot(`rh-${i}`, -33.92 - i * 0.01, -59.48, 'high'),
+    );
+    expect(computeHotspotSubIndex(heavySpots, SAN_PEDRO_LOC, true).subIndex).toBe(54);
+
+    const veryHeavySpots = Array.from({ length: 11 }, (_, i) =>
+      makeHotspot(`rvh-${i}`, -33.92 - i * 0.005, -59.48, 'high'),
+    );
+    expect(computeHotspotSubIndex(veryHeavySpots, SAN_PEDRO_LOC, true).subIndex).toBe(68);
+  });
+
+  it('dispara very_high ante humo intenso (PM2.5 = 60, US AQI = 155) incluso con 0 focos visibles', () => {
+    const smoke = computeSmokeSubIndex({
+      pm25: 60,
+      pm10: 85,
+      carbonMonoxide: 450,
+      usAqi: 155,
+    });
+    expect(smoke.subIndex).toBeGreaterThanOrEqual(75);
+
+    const snapshot = evaluateWildfireRisk({
+      location: SAN_PEDRO_LOC,
+      weather: {
+        temperatureC: 22,
+        relativeHumidityPct: 65,
+        windSpeedKmh: 10,
+        dryDaysCount: 0,
+        last7dMm: 20,
+      },
+      hotspots: [],
+      firmsAvailable: true,
+      smoke: { pm25: 60, pm10: 85, carbonMonoxide: 450, usAqi: 155 },
+      attributions: [SAMPLE_ATTR],
+    });
+
+    expect(snapshot.level).toBe('very_high');
+  });
+
+  it('degrada elegantemente cuando falta FIRMS_MAP_KEY (MISSING_CONFIG) manteniendo 30-30-30 + humo', () => {
+    const snapshot = evaluateWildfireRisk({
+      location: SAN_PEDRO_LOC,
+      weather: {
+        temperatureC: 31,
+        relativeHumidityPct: 28,
+        windSpeedKmh: 22,
+        dryDaysCount: 5,
+        last7dMm: 8,
+      },
+      hotspots: [],
+      firmsAvailable: false,
+      configStatus: 'MISSING_CONFIG',
+      smoke: { pm25: 18, pm10: 25, carbonMonoxide: 180, usAqi: 65 },
+      attributions: [SAMPLE_ATTR],
+    });
+
+    expect(snapshot.configStatus).toBe('MISSING_CONFIG');
+    expect(snapshot.status).toBe('degraded');
+    expect(snapshot.hotspotSubIndex).toBeNull();
+    expect(snapshot.meteorologicalSubIndex).not.toBeNull();
+    expect(snapshot.smokeSubIndex).not.toBeNull();
+    expect(snapshot.score).toBeGreaterThanOrEqual(50);
+  });
+
+  it('omite el sub-índice de focos si la ubicación está fuera de PBA', () => {
+    const res = computeHotspotSubIndex(
+      [],
+      { latitude: -31.42, longitude: -64.18, isInPba: false },
+      true,
+    );
+    expect(res.subIndex).toBeNull();
+    expect(res.factors.some((f) => f.id === 'hotspots-outside-pba')).toBe(true);
+  });
+
+  it('cubre entradas nulas, tramos intermedios 30-30-30 y degradación por fallo de FIRMS o falta total', () => {
+    expect(computeMeteorologicalSubIndex(null).subIndex).toBeNull();
+    expect(
+      computeMeteorologicalSubIndex({
+        temperatureC: null,
+        relativeHumidityPct: null,
+        windSpeedKmh: null,
+        windGustsKmh: null,
+      }).subIndex,
+    ).toBeNull();
+
+    // Tramo intermedio de 3–4 días secos y 5–6 días secos
+    const dry3 = computeMeteorologicalSubIndex({
+      temperatureC: 25,
+      relativeHumidityPct: 50,
+      windSpeedKmh: 15,
+      dryDaysCount: 3,
+      last7dMm: 8,
+    });
+    expect(dry3.subIndex).toBeGreaterThan(10);
+
+    const dry5 = computeMeteorologicalSubIndex({
+      temperatureC: 20,
+      relativeHumidityPct: 70,
+      windSpeedKmh: 10,
+      dryDaysCount: 5,
+      last7dMm: 8,
+    });
+    expect(dry5.subIndex).toBe(15);
+
+    expect(computeSmokeSubIndex(null).subIndex).toBeNull();
+    expect(
+      computeSmokeSubIndex({ pm25: null, pm10: null, carbonMonoxide: null, usAqi: null }).subIndex,
+    ).toBeNull();
+
+    // Fallo transitorio de FIRMS (firmsAvailable: false, configStatus: OK) con 1 solo sub-índice
+    const singleSub = evaluateWildfireRisk({
+      location: SAN_PEDRO_LOC,
+      weather: null,
+      hotspots: [],
+      firmsAvailable: false,
+      configStatus: 'OK',
+      smoke: { pm25: 15, pm10: 20, carbonMonoxide: 100, usAqi: 55 },
+      attributions: [SAMPLE_ATTR],
+    });
+    expect(singleSub.status).toBe('degraded');
+    expect(singleSub.factors.some((f) => f.id === 'firms-unavailable')).toBe(true);
+    expect(singleSub.score).toBe(singleSub.smokeSubIndex);
+
+    // Ningún sub-índice disponible
+    const emptyEval = evaluateWildfireRisk({
+      location: SAN_PEDRO_LOC,
+      weather: null,
+      hotspots: [],
+      firmsAvailable: false,
+      configStatus: 'OK',
+      smoke: null,
+      attributions: [SAMPLE_ATTR],
+    });
+    expect(emptyEval.status).toBe('degraded');
+    expect(emptyEval.score).toBe(0);
+  });
+});
