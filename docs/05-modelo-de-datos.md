@@ -385,6 +385,16 @@ export type WildfireSnapshot = z.infer<typeof WildfireSnapshotSchema>;
 Avisos estimados generados determinísticamente por `shared/risk/estimatedAlerts.ts`.
 
 ```ts
+export const OfficialReferenceSchema = z.object({
+  organism: z.enum(['SMN', 'PNA', 'INA']),
+  label: z.string().min(1),
+  url: z.enum([
+    'https://www.smn.gob.ar/alertas',
+    'https://contenidosweb.prefecturanaval.gob.ar/alturas/',
+    'https://alerta.ina.gob.ar/',
+  ]),
+});
+
 export const AlertItemSchema = z.object({
   id: z.string(),
   domain: z.enum(['weather', 'flood', 'wildfire', 'air_quality']),
@@ -397,11 +407,8 @@ export const AlertItemSchema = z.object({
   effectiveFrom: IsoTimestampSchema,
   effectiveUntil: IsoTimestampSchema.nullable().optional(),
   locationId: z.string(),
-  officialReference: z.object({
-    organism: z.literal('SMN'),
-    label: z.string(),
-    url: z.literal('https://www.smn.gob.ar/alertas'),
-  }),
+  officialReference: OfficialReferenceSchema,
+  officialReferences: z.array(OfficialReferenceSchema).min(1).optional(), // PNA + INA en avisos hidrológicos (`est-flood`); SMN en avisos meteorológicos/incendios/aire
   attribution: DataAttributionSchema,
 });
 

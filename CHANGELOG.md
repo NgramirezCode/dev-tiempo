@@ -4,6 +4,25 @@ Todos los cambios relevantes de **dev-tiempo (AlertaClima)** se documentan en es
 
 ---
 
+## [0.4.2] - 2026-12-29 (Parche de pulido — Catálogo PNA, Gráfico GloFAS, Enlaces Hidrológicos y Mapa)
+
+### Corregido
+- **Catálogo hidrométrico PNA sin duplicados (`shared/constants/hydrology.ts`, `docs/fuentes.md`):**
+  - Verificación directa en navegador contra `https://contenidosweb.prefecturanaval.gob.ar/alturas/`: corregido `externalPortId` de **Diamante (`ina-31`)** a **`"250"`** (eliminando la duplicación con Victoria `"260"`) y **Ibicuy (`ina-45`)** a **`"400"`** (confirmado en Prefectura Ibicuy; `"370"` no tiene puerto asignado). Todos los 11 puertos del corredor tienen ahora IDs PNA únicos y verificados (`externalPortId: string | null`).
+- **Gráfico SVG GloFAS sin solapamiento en píldora `p90` (`src/modules/flood/FloodDetail.tsx`, `src/styles/global.css`):**
+  - Reservado margen derecho dedicado en el `viewBox` del SVG (`chartRightPad = 44`) para ubicar la píldora `p90` completamente fuera del área de barras (sin pisar las últimas barras de pronóstico `10/01`–`11/01`), con fondo opaco y contraste WCAG AA/AAA (`--risk-high-bg`/`--risk-high-fg`/`--risk-high-border`).
+  - Corregida la especificidad/cascada CSS de `.data-table.stations-table` para que en móvil (`< 580 px`) las filas del corredor hidrométrico muestren etiquetas hidrológicas (`Altura`, `Var. 24 h`, `Alerta / Evac.`, `Estado`, `Lectura (UTC-3)`) en lugar de heredar las etiquetas de focos FIRMS.
+- **Enlaces oficiales por dominio en avisos estimados (`shared/schemas/alerts.ts`, `shared/risk/estimatedAlerts.ts`, `src/modules/alerts/AlertsPanel.tsx`):**
+  - Los avisos hidrológicos/ribereños (`est-flood-*`) exponen enlaces directos oficiales a **Prefectura Naval Argentina (PNA)** e **INA SIyAH** (`rel="noopener noreferrer"`), mientras los avisos meteorológicos, de incendios y calidad del aire mantienen el enlace al **SAT del SMN**.
+- **Prioridad de onda de crecida y color accesible de `Aguas bajas` (`shared/risk/floodRisk.ts`, `src/modules/map/MapView.tsx`, `src/styles/tokens.css`, `src/styles/global.css`):**
+  - Ordenamiento de los puertos aguas arriba en `computeGaugeSubIndex` por severidad primero (`evacuation` antes que `alert`, luego proximidad/orden del corredor), asegurando que puertos en **Evacuación** (`Victoria`, `Diamante`) se muestren siempre primero antes de `+N más`.
+  - Diferenciación cromática de **`Aguas bajas`** en mapa (íconos HiDPI + leyenda + tokens CSS) mediante violeta/índigo accesible (`#6D28D9` en modo claro / `#8B5CF6` en modo oscuro), inequívocamente separado del naranja de **`Alerta`** (`#EA580C`).
+
+### Pruebas
+- Ampliación de pruebas unitarias, de contrato, UI (Testing Library/jsdom) y E2E (Playwright): invariantes de unicidad y correlatividad del catálogo hidrológico, ordenamiento por severidad de onda de crecida, contrato y render de enlaces PNA/INA vs. SMN, verificación geométrica/bounding-box sin solapamiento entre `p90` y barras del SVG GloFAS, y validación de los 4 colores diferenciados de estación en la leyenda de `MapView` (claro y oscuro).
+
+---
+
 ## [0.4.1] - 2026-12-29 (Parche de auditoría en producción — Mapa, Cotas, Consistencia UI, Caché HTTP y Victoria)
 
 ### Corregido
