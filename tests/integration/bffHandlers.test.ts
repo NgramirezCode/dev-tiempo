@@ -249,22 +249,127 @@ describe('Integración de endpoints BFF (/api/*)', () => {
     expect(body.results[1].isInPba).toBe(false);
   });
 
-  it('rechaza parámetros inválidos con HTTP 400 y Cache-Control: no-store', async () => {
+  it('rechaza parámetros inválidos, parciales o maliciosos con HTTP 400 sin filtrar stack traces ni entorno', async () => {
+    const secret = 'SECRET_SHOULD_NEVER_LEAK_999';
+    const env = { FIRMS_MAP_KEY: secret };
+
     const badCoords = await handleWeatherRequest(
       new Request('http://localhost/api/weather?lat=999&lon=abc'),
+      env,
     );
     expect(badCoords.status).toBe(400);
     expect(badCoords.headers.get('cache-control')).toBe('no-store');
 
+    const outOfRange = await handleFloodRequest(
+      new Request('http://localhost/api/flood?lat=95&lon=-59.67'),
+      env,
+    );
+    expect(outOfRange.status).toBe(400);
+    const outOfRangeBody = await outOfRange.json();
+    expect(outOfRangeBody.error.code).toBe('OUT_OF_RANGE_COORDS');
+
+    // Coordenadas parciales o vacías en /api/wildfire NO deben coercerse a 0
+    const partialWildfire = await handleWildfireRequest(
+      new Request('http://localhost/api/wildfire?lat=-33.68'),
+      env,
+    );
+    expect(partialWildfire.status).toBe(400);
+    expect((await partialWildfire.json()).error.code).toBe('INVALID_PARAMS');
+
+    const emptyWildfire = await handleWildfireRequest(
+      new Request('http://localhost/api/wildfire?lat=&lon='),
+      env,
+    );
+    expect(emptyWildfire.status).toBe(400);
+
     const badDays = await handleWildfireRequest(
       new Request('http://localhost/api/wildfire?lat=-33.68&lon=-59.67&days=99'),
+      env,
     );
     expect(badDays.status).toBe(400);
 
+    const badHotspotsDays = await handleWildfireHotspotsRequest(
+      new Request('http://localhost/api/wildfire/hotspots?days=0'),
+      env,
+    );
+    expect(badHotspotsDays.status).toBe(400);
+
+    const badAq = await handleAirQualityRequest(
+      new Request('http://localhost/api/weather/air-quality?lat=NaN&lon=Infinity'),
+      env,
+    );
+    expect(badAq.status).toBe(400);
+
     const badQuery = await handleGeocodeRequest(
-      new Request('http://localhost/api/geocode?q=<script>'),
+      new Request('http://localhost/api/geocode?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E'),
+      env,
     );
     expect(badQuery.status).toBe(400);
+    const badQueryText = await badQuery.text();
+    expect(badQueryText).not.toContain(secret);
+    expect(badQueryText).not.toContain('at handleGeocodeRequest');
+  });
+
+  it('GET /api/weather activa fallback MET Norway ante timeout o JSON malformado y tolera caída de Air Quality', async () => {
+    const timeoutThenMetFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.includes('api.open-meteo.com/v1/forecast')) {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        });
+      }
+      if (url.includes('air-quality-api.open-meteo.com')) {
+        return new Response('Bad Gateway', { status: 502 });
+      }
+      if (url.includes('api.met.no/weatherapi/locationforecast/2.0/compact')) {
+        return jsonRes(MET_NORWAY_COMPACT_SAN_PEDRO);
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
+    const req = new Request('http://localhost/api/weather?lat=-33.68&lon=-59.67');
+    const res = await handleWeatherRequest(
+      req,
+      { UPSTREAM_TIMEOUT_MS: '1000' },
+      timeoutThenMetFetch,
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.status).toBe('degraded');
+    expect(body.attribution.sourceId).toBe('met-norway-compact');
+    expect(body.airQuality).toBeNull();
+  });
+
+  it('GET /api/wildfire/hotspots y /api/weather/air-quality propagan 503 y 429 con no-store sin exponer claves', async () => {
+    const secret = 'SECRET_FIRMS_KEY_NO_LEAK_XYZ';
+    const failFetch = vi.fn<typeof fetch>(
+      async () =>
+        new Response('Rate Limit', {
+          status: 429,
+          headers: { 'Retry-After': '45' },
+        }),
+    );
+
+    const hotspotsRes = await handleWildfireHotspotsRequest(
+      new Request('http://localhost/api/wildfire/hotspots?days=2'),
+      { FIRMS_MAP_KEY: secret },
+      failFetch,
+    );
+    expect(hotspotsRes.status).toBe(429);
+    expect(hotspotsRes.headers.get('retry-after')).toBe('45');
+    expect(hotspotsRes.headers.get('cache-control')).toBe('no-store');
+    const hotspotsText = await hotspotsRes.text();
+    expect(hotspotsText).not.toContain(secret);
+
+    const aqRes = await handleAirQualityRequest(
+      new Request('http://localhost/api/weather/air-quality?lat=-33.68&lon=-59.67'),
+      {},
+      failFetch,
+    );
+    expect(aqRes.status).toBe(429);
+    expect(aqRes.headers.get('cache-control')).toBe('no-store');
   });
 
   it('GET /api/health expone estado booleano sin filtrar claves reales', async () => {
