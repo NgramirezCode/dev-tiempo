@@ -10,7 +10,7 @@ export async function handleHealthRequest(
     request,
     {
       status: 'ok',
-      version: '0.4.0',
+      version: '0.4.1',
       firmsConfigured: env.firmsConfigured,
       metUserAgentConfigured: env.metUserAgentConfigured,
       hydrologyInaEnabled: env.hydrologyInaEnabled,

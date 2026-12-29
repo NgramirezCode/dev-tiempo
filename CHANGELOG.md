@@ -4,6 +4,32 @@ Todos los cambios relevantes de **dev-tiempo (AlertaClima)** se documentan en es
 
 ---
 
+## [0.4.1] - 2026-12-29 (Parche de auditoría en producción — Mapa, Cotas, Consistencia UI, Caché HTTP y Victoria)
+
+### Corregido
+- **Mapa interactivo (`src/modules/map/MapView.tsx`, `src/components/AttributionFooter.tsx`):**
+  - Diferenciación inequívoca entre **focos VIIRS** (círculos), **estaciones INA/PNA** (íconos programáticos HiDPI cuadrados con doble borde y ondas de agua, diferenciados por estado `Normal`, `Aguas bajas`, `Alerta` y `Evacuación`) y **pin de ubicación actual** (pin tipo gota independiente de la escala de fuego), evitando que una estación en `Alerta` o la ubicación activa parezcan un foco FIRMS.
+  - Leyenda del mapa agrupada con símbolos coincidentes 1:1 y los 4 estados de estación.
+  - Atribución obligatoria de **INA SIyAH (Red PNA / SAT2)** siempre visible en el pie del mapa cuando la capa de estaciones, el resumen hidrológico o la tabla están visibles, con enlaces individuales por fuente.
+- **Barra de cotas y detalle hidrológico (`src/modules/flood/FloodDetail.tsx`, `src/styles/global.css`):**
+  - Etiquetas `Alerta` (carril superior) y `Evac.` (carril inferior) ancladas con precisión porcentual y conector vertical a sus marcas reales sobre la barra, sin solapamiento en móvil (`320–390 px`) y sin quedar jamás a la izquierda de una barra verde en estado `Normal`.
+  - Encabezados alineados en las 3 tarjetas de zonificación topográfica (`flex-wrap: nowrap`, `flex-shrink: 0` en `RiskBadge` y alineación por filas con CSS `subgrid`).
+  - Mayor altura visible en la tabla del corredor Paraná–Delta (`.table-wrapper-corridor`) y resaltado nítido con borde lateral e insignia `Local` en la fila primaria (San Pedro).
+  - Etiquetas mínimas de escala Y (`0`, `p90`, máximo `m³/s`) y fechas X (`dd/mm` + divisor observado/pronóstico) en el gráfico SVG GloFAS.
+- **Consistencia Portada/Detalle y copy (`FloodCard.tsx`, `WildfireCard.tsx`, `WeatherOverview.tsx`, `WildfireDetail.tsx`, `shared/risk/floodRisk.ts`):**
+  - `FloodCard` expone el desglose fiel de las 3 zonas (`Barranca · Costanera · Islas`) sin ocultar `Islas: Alto` bajo `Moderado`.
+  - `WildfireCard` incorpora `Puntaje estimado: XX/100` (simétrico con `FloodCard`) y reemplaza `(0 conf.)` por `(0 alta/nom.)`.
+  - `WeatherOverview` ajusta dinámicamente el encabezado (`Próximas 24 horas (UTC-3)` / `Próximas 48 horas (UTC-3)`) según el estado de `Ver 48 h`.
+  - `WildfireDetail` aclara explícitamente que los valores de la Regla 30-30-30 corresponden a la hora pico más desfavorable evaluada en 24 h.
+  - `shared/risk/floodRisk.ts` añade `+N más` al factor de onda de crecida cuando hay más de 3 puertos aguas arriba en alerta/evacuación para coincidir con el conteo total.
+- **Caché HTTP post-deploy (`api/_lib/headers.ts`, `vite.config.ts`):**
+  - Inclusión de `max-age=0` junto a `s-maxage` en todos los endpoints cacheables `/api/*` y `fetchOptions: { cache: 'no-cache' }` + `cacheName: 'alertaclima-api-v2'` en Workbox `NetworkFirst` para impedir que el navegador sirva payloads de versiones previas tras un deploy manteniendo intacta la caché CDN Edge.
+- **Verificación puntual Puerto Victoria (`shared/constants/hydrology.ts`, `api/_lib/adapters/inaHydrology.ts`, `docs/fuentes.md`):**
+  - Contrastado en navegador contra Prefectura Naval Argentina (`id=260`: Alerta `4,60 m` / Evacuación `4,90 m`, estado `EVACUACION CRECE` con `5,39 m`) e INA SIyAH (`series_id 32` diaria `5,36 m` vs. `sat2 29438` horaria `5,41 m`, ambas con `nivel_de_evacuacion: 5,90 m`).
+  - Se integra la telemétrica horaria `sat2` (`unid 5894` / `series_id 29438`, `cero_ign 1,536 m`) priorizando la cota oficial conservadora de PNA (`4,90 m`) y la clasificación numérica contra umbrales verificados para reflejar fielmente el estado de evacuación.
+
+---
+
 ## [0.4.0] - 2026-12-29 (Iteración 2 — Hotfixes 2A + Hidrometría Real Paraná 2B)
 
 ### Corregido y Optimizado (Iteración 2A)

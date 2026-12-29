@@ -1,6 +1,6 @@
 # 03 · Arquitectura del Sistema — `dev-tiempo` (AlertaClima)
 
-> **Estado del documento:** Sincronizado con Iteración 2 (v0.4.0)  
+> **Estado del documento:** Sincronizado con Parche `v0.4.1` (Iteración 2)  
 > **Fecha:** 2026-12-29  
 > **ADRs vinculantes:** `ADR-001` a `ADR-005` + `ADR-006` (Hidrometría real INA SIyAH + SRE) + `ADR-007` (Modelo Hidrológico v2 con sudestada y topología).
 
@@ -121,7 +121,7 @@ sequenceDiagram
         alt Open-Meteo responde 200 OK
             OM-->>BFF: JSON horario/diario/actual (past_days=7, forecast_days=7)
             BFF->>BFF: Normaliza + valida Zod + genera avisos estimados
-            BFF-->>CDN: 200 OK + Cache-Control: public, s-maxage=900, stale-while-revalidate=1800
+            BFF-->>CDN: 200 OK + Cache-Control: public, max-age=0, s-maxage=900, stale-while-revalidate=1800
             CDN-->>PWA: 200 OK (status: "ok")
         else Open-Meteo falla (5xx / 429 / timeout)
             OM--xBFF: Error o timeout
@@ -129,7 +129,7 @@ sequenceDiagram
             alt MET Norway responde 200 OK
                 MET-->>BFF: GeoJSON compact
                 BFF->>BFF: Normaliza (m/s -> km/h), marca isFallback=true, status="degraded"
-                BFF-->>CDN: 200 OK + Cache-Control: public, s-maxage=900, stale-while-revalidate=1800
+                BFF-->>CDN: 200 OK + Cache-Control: public, max-age=0, s-maxage=900, stale-while-revalidate=1800
                 CDN-->>PWA: 200 OK (status: "degraded", fuente MET Norway)
             else Ambos fallan
                 MET--xBFF: Error
@@ -153,20 +153,20 @@ Alineada estrictamente con `ADR-002` y `docs/fuentes.md`:
 
 | Endpoint BFF | Datos cubiertos | Normalización de clave | `Cache-Control` exacto | Motivo técnico |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET /api/weather` | Clima actual, horario 48 h, diario 7 d, acumulados lluvia y `airQuality` embebido en paralelo (degradación independiente) | `lat`/`lon` redondeados a **2 decimales** (~1,1 km) | `public, s-maxage=900, stale-while-revalidate=1800` | 15 min fresco / 30 min respaldo; protege cuota de 10.000 req/día de Open-Meteo y evita sobreconsultas a MET Norway. |
-| `GET /api/weather/air-quality` | Humo y calidad del aire CAMS (`pm2_5`, `pm10`, `co`, `us_aqi`, `european_aqi`) dedicado | `lat`/`lon` redondeados a **2 decimales** | `public, s-maxage=1800, stale-while-revalidate=3600` | CAMS global (~45 km) actualiza a escala horaria; 30 min fresco / 60 min respaldo. |
-| `GET /api/flood` | Altura real INA/PNA (corredor Paraná + Delta), factor sudestada, topología local, serie GloFAS v4 (5 años + 14 d) y lluvia | `lat`/`lon` redondeados a **2 decimales** | `public, s-maxage=1800, stale-while-revalidate=7200` (con INA) / `10800`/`43200` (solo GloFAS) | 30 min fresco / 2 h SWR cuando hay hidrometría real; 3 h / 12 h en fallback GloFAS. |
-| `GET /api/hydrology/stations` | Corredor hidrométrico Paraná Inferior y Delta (11 puertos PNA + 4 telemétricas `sat2` vía INA SIyAH WFS + fallback `/a5`) | Sin `lat`/`lon` obligatorios (default San Pedro) | `public, s-maxage=1800, stale-while-revalidate=7200` (`no-store` si circuito abierto o deshabilitado) | Protege al INA (≤ 2 req/h reales) con *circuit breaker* 5 min y *feature flag* `HYDROLOGY_INA_ENABLED`. |
-| `GET /api/wildfire/hotspots` | Focos activos NASA FIRMS (`VIIRS_SNPP_NRT` + `VIIRS_NOAA20_NRT`) + GeoJSON para toda PBA | **Sin `lat`/`lon`**: bbox único provincial `-63.5,-41.1,-56.6,-33.1` + `days` (`1` o `2`) | `public, s-maxage=1200, stale-while-revalidate=7200` (`no-store` si `configStatus: "MISSING_CONFIG"`) | Un único feed provincial cacheado 20 min / 2 h sirve a cualquier localidad de PBA y al mapa sin gastar transacciones extra de FIRMS. |
-| `GET /api/wildfire` | Snapshot combinado de incendios/humo + `configStatus` + `geojson` para una localidad (consume feed provincial PBA) | `lat`/`lon` redondeados a **2 decimales** (default San Pedro) + `days` | `public, s-maxage=1200, stale-while-revalidate=7200` (`no-store` si `configStatus: "MISSING_CONFIG"`) | Misma frescura de 20 min alineada con las pasadas satelitales VIIRS NRT; no cachea `MISSING_CONFIG`. |
-| `GET /api/geocode` | Búsqueda de localidades AR priorizando PBA/CABA | `q` normalizada (trim, minúsculas, sin espacios duplicados) | `public, s-maxage=86400` | Los nombres y coordenadas de ciudades prácticamente no cambian; 24 h de caché. |
+| `GET /api/weather` | Clima actual, horario 48 h, diario 7 d, acumulados lluvia y `airQuality` embebido en paralelo (degradación independiente) | `lat`/`lon` redondeados a **2 decimales** (~1,1 km) | `public, max-age=0, s-maxage=900, stale-while-revalidate=1800` | 15 min fresco / 30 min respaldo en CDN con revalidación inmediata del navegador (`max-age=0`); protege cuota de Open-Meteo. |
+| `GET /api/weather/air-quality` | Humo y calidad del aire CAMS (`pm2_5`, `pm10`, `co`, `us_aqi`, `european_aqi`) dedicado | `lat`/`lon` redondeados a **2 decimales** | `public, max-age=0, s-maxage=1800, stale-while-revalidate=3600` | CAMS global (~45 km) actualiza a escala horaria; 30 min fresco / 60 min respaldo en CDN. |
+| `GET /api/flood` | Altura real INA/PNA (corredor Paraná + Delta), factor sudestada, topología local, serie GloFAS v4 (5 años + 14 d) y lluvia | `lat`/`lon` redondeados a **2 decimales** | `public, max-age=0, s-maxage=1800, stale-while-revalidate=7200` (con INA) / `10800`/`43200` (solo GloFAS) | 30 min fresco / 2 h SWR en CDN cuando hay hidrometría real; `max-age=0` evita payloads obsoletos tras un deploy. |
+| `GET /api/hydrology/stations` | Corredor hidrométrico Paraná Inferior y Delta (11 puertos PNA + 5 telemétricas `sat2` vía INA SIyAH WFS + fallback `/a5`) | Sin `lat`/`lon` obligatorios (default San Pedro) | `public, max-age=0, s-maxage=1800, stale-while-revalidate=7200` (`no-store` si circuito abierto o deshabilitado) | Protege al INA (≤ 2 req/h reales) con *circuit breaker* 5 min y *feature flag* `HYDROLOGY_INA_ENABLED`. |
+| `GET /api/wildfire/hotspots` | Focos activos NASA FIRMS (`VIIRS_SNPP_NRT` + `VIIRS_NOAA20_NRT`) + GeoJSON para toda PBA | **Sin `lat`/`lon`**: bbox único provincial `-63.5,-41.1,-56.6,-33.1` + `days` (`1` o `2`) | `public, max-age=0, s-maxage=1200, stale-while-revalidate=7200` (`no-store` si `configStatus: "MISSING_CONFIG"`) | Un único feed provincial cacheado 20 min / 2 h en CDN sirve a cualquier localidad de PBA y al mapa sin gastar transacciones extra de FIRMS. |
+| `GET /api/wildfire` | Snapshot combinado de incendios/humo + `configStatus` para una localidad (consume feed provincial PBA) | `lat`/`lon` redondeados a **2 decimales** (default San Pedro) + `days` | `public, max-age=0, s-maxage=1200, stale-while-revalidate=7200` (`no-store` si `configStatus: "MISSING_CONFIG"`) | Misma frescura de 20 min alineada con pasadas VIIRS NRT; `max-age=0` evita caché vieja de navegador. |
+| `GET /api/geocode` | Búsqueda de localidades AR priorizando PBA/CABA | `q` normalizada (trim, minúsculas, sin espacios duplicados) | `public, max-age=0, s-maxage=86400` | Los nombres y coordenadas de ciudades prácticamente no cambian; 24 h en CDN. |
 | `GET /api/health` | Diagnóstico liviano sin secretos (`status`, `version`, `firmsConfigured`, `metUserAgentConfigured`) | Sin parámetros | `no-store` | Permite verificar configuración del BFF post-despliegue sin exponer claves ni cachear estado. |
 
 > **Regla sobre errores:** Ninguna respuesta HTTP `4xx` o `5xx` del BFF debe cachearse en CDN; todas las respuestas de error emiten `Cache-Control: no-store`.
 
 ### 5.2 Capa 2: Cliente PWA (`Workbox` + `localStorage`)
 
-1. **Shell de la aplicación (Service Worker / Workbox):** Estrategia *Precache* (~473 KiB) para HTML, JS/CSS principales, `MapView` (tabla offline), manifiesto e iconos PWA generados por `vite-plugin-pwa`, con registro post-`load` (`registerSW()`) y *runtime caching* `NetworkFirst` (`alertaclima-api-v1`, timeout 6 s) para `/api/*`. Excluye explícitamente `maplibre-*.js` y `maplibre-*.css` del precaché inicial para no penalizar el arranque móvil; `MapView` importa `maplibre-gl` dinámicamente solo cuando hay conectividad.
+1. **Shell de la aplicación (Service Worker / Workbox):** Estrategia *Precache* (~473 KiB) para HTML, JS/CSS principales, `MapView` (tabla offline), manifiesto e iconos PWA generados por `vite-plugin-pwa`, con registro post-`load` (`registerSW()`) y *runtime caching* `NetworkFirst` (`alertaclima-api-v2`, `fetchOptions: { cache: 'no-cache' }`, timeout 6 s) para `/api/*`. Excluye explícitamente `maplibre-*.js` y `maplibre-*.css` del precaché inicial para no penalizar el arranque móvil; `MapView` importa `maplibre-gl` dinámicamente solo cuando hay conectividad.
 2. **Snapshots de dominio (`localStorage` con versionado de esquema `alertaclima:v1:*`):**
    - Guarda por cada clave de ubicación (`lat2,lon2`) el último `WeatherSnapshot`, `AirQualitySnapshot`, `FloodRiskSnapshot` y `WildfireSnapshot` con su timestamp `savedAt`.
    - En modo online: patrón *stale-while-revalidate* en cliente (muestra último dato local si tiene menos de 2 h mientras busca en paralelo el dato fresco, señalizando discretamente la actualización).

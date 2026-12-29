@@ -1,7 +1,7 @@
 {
   "name": "dev-tiempo",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "AlertaClima: PWA personal gratuita (USD 0) de clima, calidad del aire/humo, inundaciones e incendios para la Provincia de Buenos Aires (San Pedro).",
   "type": "module",
   "engines": {
