@@ -266,8 +266,11 @@ export default defineConfig(({ mode }) => {
               urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
               handler: 'NetworkFirst',
               options: {
-                cacheName: 'alertaclima-api-v1',
+                cacheName: 'alertaclima-api-v2',
                 networkTimeoutSeconds: 6,
+                fetchOptions: {
+                  cache: 'no-cache',
+                },
                 expiration: {
                   maxEntries: 60,
                   maxAgeSeconds: 60 * 60 * 12,

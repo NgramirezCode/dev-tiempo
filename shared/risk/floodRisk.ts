@@ -409,15 +409,15 @@ export function computeGaugeSubIndex(
 
   if (upstreamInAlert.length >= cfg.upstreamAlertMinStations) {
     bonus += cfg.upstreamWaveBonus;
-    const names = upstreamInAlert
-      .slice(-3)
-      .map((s) => s.name)
-      .join(', ');
+    const displayed = upstreamInAlert.slice(-3).map((s) => s.name);
+    const omittedCount = upstreamInAlert.length - displayed.length;
+    const namesSummary =
+      omittedCount > 0 ? `${displayed.join(', ')} +${omittedCount} más` : displayed.join(', ');
     factors.push({
       id: 'hydrology-upstream-wave',
       domain: 'hydrology',
       label: `Onda de crecida aguas arriba en alerta/evacuación (${upstreamInAlert.length} puertos)`,
-      valueFormatted: `${names} (+${cfg.upstreamWaveBonus} pts)`,
+      valueFormatted: `${namesSummary} (+${cfg.upstreamWaveBonus} pts)`,
       impact: upstreamInAlert.some((s) => s.officialStatus === 'evacuation') ? 'high' : 'moderate',
     });
   }

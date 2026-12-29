@@ -16,6 +16,8 @@ export interface CorridorStationCatalogEntry {
   readonly longitude: number;
   readonly alertLevelM: number;
   readonly evacuationLevelM: number;
+  /** Cota oficial PNA verificada más conservadora cuando la metadata del INA difiere (ej. Victoria 4,90 m vs. 5,90 m). */
+  readonly evacuationLevelOverrideM?: number;
   readonly lowWaterLevelM: number | null;
   readonly zeroIgnM: number | null;
   readonly corridorOrder: number; // 1 = más aguas arriba (Diamante) .. 11 = más aguas abajo (Campana)
@@ -45,15 +47,18 @@ export const PARANA_CORRIDOR_STATIONS: readonly CorridorStationCatalogEntry[] = 
   {
     unid: 32,
     seriesId: 32,
-    externalPortId: '270',
+    externalPortId: '260',
+    sat2Unid: 5894,
+    sat2SeriesId: 29438,
     name: 'Victoria',
-    river: 'Río Paraná / Delta Superior',
-    latitude: -32.625,
-    longitude: -60.167,
+    river: 'Riacho Victoria / Paraná',
+    latitude: -32.6317,
+    longitude: -60.1653,
     alertLevelM: 4.6,
     evacuationLevelM: 4.9,
-    lowWaterLevelM: null,
-    zeroIgnM: null,
+    evacuationLevelOverrideM: 4.9,
+    lowWaterLevelM: 2.48,
+    zeroIgnM: 1.536,
     corridorOrder: 2,
     isDelta: true,
     sudestadaSensitive: false,

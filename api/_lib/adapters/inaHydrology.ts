@@ -137,14 +137,16 @@ function mapInaStatus(
   evacuationLevelM: number | null,
   lowWaterLevelM: number | null,
 ): HydrologyOfficialStatus {
+  // Priorizar umbrales numéricos verificados para evitar subestimaciones si la metadata de INA difiere de PNA (ej. Victoria 4,90 m vs 5,90 m)
+  if (evacuationLevelM !== null && heightM >= evacuationLevelM) return 'evacuation';
+  if (alertLevelM !== null && heightM >= alertLevelM) return 'alert';
+
   const token = rawStatus?.trim().toLowerCase() ?? '';
   if (token.includes('evacu')) return 'evacuation';
   if (token.includes('alerta')) return 'alert';
   if (token.includes('baja')) return 'low_water';
   if (token.includes('normal')) return 'normal';
 
-  if (evacuationLevelM !== null && heightM >= evacuationLevelM) return 'evacuation';
-  if (alertLevelM !== null && heightM >= alertLevelM) return 'alert';
   if (lowWaterLevelM !== null && heightM <= lowWaterLevelM) return 'low_water';
   return alertLevelM !== null ? 'normal' : 'unknown';
 }
@@ -266,9 +268,11 @@ export function normalizeInaWfsCorridor(
       roundOpt(pnaFeature?.properties.nivel_de_alerta ?? chosen.properties.nivel_de_alerta) ??
       catalog.alertLevelM;
     const evacuationLevelM =
+      catalog.evacuationLevelOverrideM ??
       roundOpt(
         pnaFeature?.properties.nivel_de_evacuacion ?? chosen.properties.nivel_de_evacuacion,
-      ) ?? catalog.evacuationLevelM;
+      ) ??
+      catalog.evacuationLevelM;
     const lowWaterLevelM =
       roundOpt(
         pnaFeature?.properties.nivel_de_aguas_bajas ?? chosen.properties.nivel_de_aguas_bajas,
