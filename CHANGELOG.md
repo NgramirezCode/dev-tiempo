@@ -4,6 +4,22 @@ Todos los cambios relevantes de **dev-tiempo (AlertaClima)** se documentan en es
 
 ---
 
+## [0.4.0] - 2026-12-29 (Iteración 2 — Hotfixes 2A + Hidrometría Real Paraná 2B)
+
+### Corregido y Optimizado (Iteración 2A)
+- **Calibración hidrológica y de incendios:** Ampliación de la línea base climatológica de GloFAS v4 de 1 año a **5 años** (`1825` d), corrección de off-by-one en ventana pico 7 días, tope preventivo `Alto (74)` para caudal modelado en descenso sin escala real, evaluación **co-ocurrente por hora** de la Regla 30-30-30 en `api/wildfire/index.ts` (evitando mezclar temperatura seca diurna con viento de frente de lluvia posterior) y aplicación del bono compuesto `+0,15 × secundario` solo cuando el secundario es `>= 25` (`Moderado`).
+- **Avisos estimados (`shared/risk/estimatedAlerts.ts`):** Ventana estricta de 24 h para ráfagas horarias (eliminando lectura fuera de rango de `daily[1]`), fusión de ráfagas moderadas (`60–79 km/h`) dentro del aviso de tormenta eléctrica (`WMO 95–99`), deduplicación entre incendio y humo puro (`air_quality`) y separación de `heatVeryHighApparentC` (`43 °C`).
+- **Encabezado *sticky* sin solapamiento (`src/App.tsx`, `src/styles/global.css`):** Eliminación del *stacking context* residual de `.main-nav` (`z-index: 45` activo en flex item con `position: static`) integrando ubicación, pestañas y acciones en una sola barra *sticky* compacta de `~60 px` en escritorio (`>= 768 px`), `scroll-padding-top` (WCAG 2.4.11) e `isolation: isolate` en `.map-container-wrap`.
+- **Rendimiento móvil (TBT y bundle inicial):** Eliminación de Zod v4 `jitless` del bundle cliente (reemplazado por guardas estructurales livianas para respuestas same-origin ya validadas por Zod en el BFF), caché L1 en RAM en `storage.ts`, eliminación de `geojson` duplicado en `WildfireSnapshot`, `React.lazy()` en vistas secundarias/modal, render inicial 24 h con expansión a 48 h, `content-visibility: auto` y `scheduler.yield()`/`startTransition`, reduciendo `index.js` un **58,5 %** (`23,13 kB` gzip; JS inicial total `< 95 kB` gzip).
+
+### Agregado (Iteración 2B — Hidrometría Real del Río Paraná y Modelo Hidrológico v2)
+- **Hidrometría real INA SIyAH + SRE (`ADR-006`):** Nuevo adaptador `api/_lib/adapters/inaHydrology.ts` sobre WFS `public2:ultimas_alturas_con_timeseries` filtrado por `CQL_FILTER` (11 puertos del corredor Diamante–Rosario–Ramallo–San Pedro–Baradero–Zárate–Campana–Ibicuy + 4 telemétricas horarias `sat2`), fallback puntual `/a5/obs/puntual/series/38/observaciones`, *circuit breaker* (`api/_lib/circuitBreaker.ts`), *feature flag* `HYDROLOGY_INA_ENABLED`, `INA_TIMEOUT_MS` y endpoint compartido `GET /api/hydrology/stations` (`s-maxage=1800, stale-while-revalidate=7200`).
+- **Modelo Hidrológico v2 (`ADR-007`):** Prioridad a altura real en metros vs. cotas oficiales de alerta/evacuación (`3,40 / 3,60 m` en San Pedro), bono de propagación de onda aguas arriba, **factor sudestada** (viento sostenido sector ESE–S `110°–195°`), **zonificación topológica** (casco urbano sobre barranca vs. costanera/puerto vs. islas del Delta) y degradación automática a GloFAS v4.
+- **UI y Mapa:** `FloodCard` y `FloodDetail` con altura real, barra de cotas, aviso de sudestada, impacto topológico, tabla del corredor y enlaces directos a INA y Prefectura Naval (PNA); nueva capa conmutable **"Estaciones INA/PNA"** en `MapView` con popups DOM seguros y tabla accesible offline.
+- **Documentación:** Registro en `docs/fuentes.md`, nuevos `ADR-006` y `ADR-007`, actualización de `.env.example` y sincronización documental.
+
+---
+
 ## [0.3.0] - 2026-12-29 (Fase 3 y Fase 4 — MVP Verificado)
 
 ### Agregado (Fase 3 — Base del MVP, BFF, PWA, Pruebas y CI)

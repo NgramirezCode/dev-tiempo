@@ -1,6 +1,6 @@
 # 05 · Modelo de Datos y Contratos TypeScript + Zod
 
-> **Estado del documento:** Sincronizado con MVP verificado (Fase 4 — Zod v4.6.7 en modo `jitless: true`)  
+> **Estado del documento:** Sincronizado con Iteración 2 (v0.4.0 — Zod v4.6.7 `jitless: true` en BFF + validadores livianos en cliente)  
 > **Fecha:** 2026-12-29  
 > **Ubicación del código:** `shared/schemas/`  
 > **Principio rector:** Ninguna respuesta de API externa llega sin validar ni sin normalizar al frontend. Todos los contratos se definen con **Zod v4** (`z.config({ jitless: true })` para cumplir CSP `script-src 'self'` sin sondeos `eval`) en `shared/schemas/` y generan los tipos TypeScript mediante `z.infer<typeof ...>`.
@@ -37,6 +37,7 @@ export const DataAttributionSchema = z.object({
     'open-meteo-air-quality',
     'open-meteo-geocoding',
     'open-meteo-flood',
+    'ina-siyah',
     'nasa-firms-viirs',
     'estimated-rules',
   ]),
@@ -207,8 +208,8 @@ export type WeatherSnapshot = z.infer<typeof WeatherSnapshotSchema>;
 
 ---
 
-### 2.5 `FloodRiskSnapshot`
-Devuelto por `GET /api/flood` y recalculable de forma pura en `shared/risk/floodRisk.ts` cuando llegan datos frescos de lluvia.
+### 2.5 `FloodRiskSnapshot` y `HydrologyStationSnapshot`
+Devuelto por `GET /api/flood` (y el corredor completo por `GET /api/hydrology/stations`), definido en `shared/schemas/flood.ts` y `shared/schemas/hydrology.ts` (`ADR-006` y `ADR-007`). Incluye campos retrocompatibles de hidrometría real (`primaryStation`, `corridorStations`, `gaugeSubIndex`, `hydrologySource`, `sudestadaMetrics`, `topographicZones`, `officialLinks`) y percentiles plurianuales GloFAS (`baselineP97M3s` sobre 5 años).
 
 ```ts
 export const RiskFactorSchema = z.object({

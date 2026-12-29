@@ -1,8 +1,8 @@
 # 03 · Arquitectura del Sistema — `dev-tiempo` (AlertaClima)
 
-> **Estado del documento:** Sincronizado con MVP verificado (Fase 4)  
+> **Estado del documento:** Sincronizado con Iteración 2 (v0.4.0)  
 > **Fecha:** 2026-12-29  
-> **ADRs vinculantes:** `ADR-001` (PWA React+Vite+TS), `ADR-002` (BFF Vercel Hobby + portabilidad Cloudflare), `ADR-003` (MapLibre + OpenFreeMap), `ADR-004` (Fuentes verificadas PBA), `ADR-005` (Motor determinístico de riesgo).
+> **ADRs vinculantes:** `ADR-001` a `ADR-005` + `ADR-006` (Hidrometría real INA SIyAH + SRE) + `ADR-007` (Modelo Hidrológico v2 con sudestada y topología).
 
 ---
 
@@ -155,7 +155,8 @@ Alineada estrictamente con `ADR-002` y `docs/fuentes.md`:
 | :--- | :--- | :--- | :--- | :--- |
 | `GET /api/weather` | Clima actual, horario 48 h, diario 7 d, acumulados lluvia y `airQuality` embebido en paralelo (degradación independiente) | `lat`/`lon` redondeados a **2 decimales** (~1,1 km) | `public, s-maxage=900, stale-while-revalidate=1800` | 15 min fresco / 30 min respaldo; protege cuota de 10.000 req/día de Open-Meteo y evita sobreconsultas a MET Norway. |
 | `GET /api/weather/air-quality` | Humo y calidad del aire CAMS (`pm2_5`, `pm10`, `co`, `us_aqi`, `european_aqi`) dedicado | `lat`/`lon` redondeados a **2 decimales** | `public, s-maxage=1800, stale-while-revalidate=3600` | CAMS global (~45 km) actualiza a escala horaria; 30 min fresco / 60 min respaldo. |
-| `GET /api/flood` | Serie GloFAS v4 (365 días históricos + 14 días pronóstico) + sub-índice pluvial y fluvial | `lat`/`lon` redondeados a **2 decimales** | `public, s-maxage=10800, stale-while-revalidate=43200` (o política `weather` si GloFAS falla) | GloFAS tiene resolución diaria (5 km); 3 h fresco / 12 h respaldo en 1 sola llamada (~15,5 KB). |
+| `GET /api/flood` | Altura real INA/PNA (corredor Paraná + Delta), factor sudestada, topología local, serie GloFAS v4 (5 años + 14 d) y lluvia | `lat`/`lon` redondeados a **2 decimales** | `public, s-maxage=1800, stale-while-revalidate=7200` (con INA) / `10800`/`43200` (solo GloFAS) | 30 min fresco / 2 h SWR cuando hay hidrometría real; 3 h / 12 h en fallback GloFAS. |
+| `GET /api/hydrology/stations` | Corredor hidrométrico Paraná Inferior y Delta (11 puertos PNA + 4 telemétricas `sat2` vía INA SIyAH WFS + fallback `/a5`) | Sin `lat`/`lon` obligatorios (default San Pedro) | `public, s-maxage=1800, stale-while-revalidate=7200` (`no-store` si circuito abierto o deshabilitado) | Protege al INA (≤ 2 req/h reales) con *circuit breaker* 5 min y *feature flag* `HYDROLOGY_INA_ENABLED`. |
 | `GET /api/wildfire/hotspots` | Focos activos NASA FIRMS (`VIIRS_SNPP_NRT` + `VIIRS_NOAA20_NRT`) + GeoJSON para toda PBA | **Sin `lat`/`lon`**: bbox único provincial `-63.5,-41.1,-56.6,-33.1` + `days` (`1` o `2`) | `public, s-maxage=1200, stale-while-revalidate=7200` (`no-store` si `configStatus: "MISSING_CONFIG"`) | Un único feed provincial cacheado 20 min / 2 h sirve a cualquier localidad de PBA y al mapa sin gastar transacciones extra de FIRMS. |
 | `GET /api/wildfire` | Snapshot combinado de incendios/humo + `configStatus` + `geojson` para una localidad (consume feed provincial PBA) | `lat`/`lon` redondeados a **2 decimales** (default San Pedro) + `days` | `public, s-maxage=1200, stale-while-revalidate=7200` (`no-store` si `configStatus: "MISSING_CONFIG"`) | Misma frescura de 20 min alineada con las pasadas satelitales VIIRS NRT; no cachea `MISSING_CONFIG`. |
 | `GET /api/geocode` | Búsqueda de localidades AR priorizando PBA/CABA | `q` normalizada (trim, minúsculas, sin espacios duplicados) | `public, s-maxage=86400` | Los nombres y coordenadas de ciudades prácticamente no cambian; 24 h de caché. |

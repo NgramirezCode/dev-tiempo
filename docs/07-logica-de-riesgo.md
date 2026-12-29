@@ -1,9 +1,9 @@
 # 07 · Lógica Determinística de Riesgo (Inundación, Incendio, Humo y Avisos)
 
-> **Estado del documento:** Aprobado para Fase 2  
+> **Estado del documento:** Actualizado a Modelo Hidrológico v2 (Iteración 2 — v0.4.0)  
 > **Fecha:** 2026-12-29  
-> **Ubicación del código en Fase 3:** `shared/risk/` (`floodRisk.ts`, `wildfireRisk.ts`, `estimatedAlerts.ts`, `geo.ts`)  
-> **ADR vinculante:** [`ADR-005`](adr/ADR-005-modelo-de-riesgo-inundacion-e-incendio.md)
+> **Ubicación del código:** `shared/risk/` (`floodRisk.ts`, `wildfireRisk.ts`, `estimatedAlerts.ts`, `geo.ts`)  
+> **ADRs vinculantes:** [`ADR-005`](adr/ADR-005-modelo-de-riesgo-inundacion-e-incendio.md), [`ADR-006`](adr/ADR-006-hidrometria-real-ina-y-resiliencia-sre.md), [`ADR-007`](adr/ADR-007-modelo-hidrologico-v2-sudestada-y-topologia.md)
 
 > [!CAUTION]
 > **AVISO IMPORTANTE — ALCANCE INFORMATIVO (NO OFICIAL):**  
@@ -63,34 +63,14 @@ $$\text{pluvialSubIndex} = \min\!\big(100,\ \text{round}(\max(S_{24},\ S_{72}) +
 
 ---
 
-### 2.2 Sub-índice Fluvial (`fluvialSubIndex`, 0–100)
+### 2.2 Sub-índice Fluvial v2: Escala Real INA/PNA + Sudestada + Fallback GloFAS 5 años (`ADR-007`)
 
-Entradas desde Open-Meteo Flood API (GloFAS v4, resolución 5 km) obtenidas en **1 sola llamada** (`365 días pasados + 14 días futuros`):
-- Serie de referencia histórica reciente (365 días pasados válidos de esa celda): `baselineP50` (mediana), `baselineP75`, `baselineP90`, `baselineMax`.
-- Caudal actual (`Q_today`) y pico previsto en los próximos 7 días (`Q_peak7d = max(Q_today, Q_d+1 .. Q_d+7)`).
-- Tendencia 3 días: $\Delta_{3d} = \frac{Q_{d+3} - Q_{\text{today}}}{Q_{\text{today}}} \times 100$.
-- Dispersión superior de ensamble a 7 días: `Q_ens_p75 = max(river_discharge_p75[0..7])`.
+1. **Prioridad 1 — Altura real vs. cotas oficiales (`gaugeSubIndex`):** cuando existe una estación INA/PNA a `<= 35 km` con lectura fresca (`<= 24 h`), el nivel base se interpola frente a sus cotas oficiales de alerta ($A$) y evacuación ($E$, ej. San Pedro `3,40 / 3,60 m`): `< A - 0,60` (`0–24`), `A - 0,60..A` (`25–49`), `A..E` (`50–74`), `>= E` (`75–100`), más `+6 pts` si `delta24h >= +0,10 m`, `+6 pts` si `>= 2` puertos aguas arriba están en alerta/evacuación y bono de **sudestada** (`+4..+15 pts` ante viento sostenido sector `110°–195°` ESE–S en próximas 24 h).
+2. **Zonificación topológica:** diferencia explícitamente `Casco urbano (barranca)` (gobernado por lluvia local), `Costanera, puerto y bajos ribereños` y `Islas del Delta y canales`.
+3. **Prioridad 2 — Tendencia de cuenca y fallback GloFAS v4 (5 años / `1825 d`):** si INA no está disponible o la localidad está fuera del corredor Paraná/Delta, evalúa `p50/p75/p90/p97` sobre 5 años (`1825 d`), ventana pico exacta de 7 días y tope preventivo `74` (`Alto`) si el caudal modelado está en descenso (`trend3dPct <= -1 %`).
+4. **Bono compuesto pluvial + fluvial:** `+0,15 × min(P, F)` se aplica solo cuando ambos sub-índices son `>= 25` (`Moderado`).
 
-**Regla de aplicabilidad fluvial:**
-- Si `baselineP50 < 1,0 m³/s` (celda sin río significativo en la grilla GloFAS de 5 km), entonces `fluvialApplicable = false` y `fluvialSubIndex = null`. Se informa en `factors`: *"Celda sin cauce fluvial principal en grilla GloFAS (5 km); se evalúa solo componente pluvial"*.
-
-**Cuando `fluvialApplicable = true`:**
-Sea $R = \frac{Q_{\text{peak7d}}}{\text{baselineP50}}$. Se calcula el puntaje base $S_{\text{flu}}$ tomando el **máximo** entre el criterio de percentiles locales y el criterio de razón sobre la mediana:
-
-| Nivel | Criterio por percentiles locales (365 d) | Criterio por razón $R = Q_{\text{peak7d}} / p_{50}$ | Rango de puntaje |
-| :--- | :--- | :--- | :---: |
-| `low` | $Q_{\text{peak7d}} \le p_{75}$ | $R < 1{,}30$ | `0 – 24` |
-| `moderate` | $p_{75} < Q_{\text{peak7d}} \le p_{90}$ | $1{,}30 \le R < 1{,}80$ | `25 – 49` |
-| `high` | $p_{90} < Q_{\text{peak7d}} < 0{,}95 \cdot \max_{365d}$ | $1{,}80 \le R < 2{,}50$ | `50 – 74` |
-| `very_high` | $Q_{\text{peak7d}} \ge 0{,}95 \cdot \max_{365d}$ | $R \ge 2{,}50$ | `75 – 100` |
-
-**Modificador por tendencia / ensamble ($B_{\text{trend}}$):**
-- $+5$ si $\Delta_{3d} \ge +15\%$ (caudal en ascenso sostenido).
-- $+5$ adicional si `Q_ens_p75` supera `baselineP90` mientras $Q_{\text{peak7d}}$ aún está por debajo (alerta temprana de dispersión alcista del ensamble).
-
-$$\text{fluvialSubIndex} = \min(100,\ \text{round}(S_{\text{flu}} + B_{\text{trend}}))$$
-
-> **Ejemplo real verificado en San Pedro (2026-12-29):** Con datos reales de Open-Meteo Flood (`p50 = 13.995 m³/s`, `p75 = 18.620 m³/s`, `p90 = 29.308 m³/s`, `max = 42.657 m³/s` y `Q_today = 42.363 m³/s`), resulta $R = 3{,}03$ y $Q_{\text{peak7d}} \ge 0{,}95 \cdot \max_{365d}$ → `fluvialSubIndex` en tramo `very_high`, reflejando fielmente una crecida significativa del Paraná.
+> **Validación sobre San Pedro (2026-12-29):** Con altura real `3,17 m` (alerta `3,40 m`), onda aguas arriba en alerta/evacuación (`+6 pts`) y sudestada prevista el 30/12 (`+15 pts`), el modelo v2 clasifica `Alto (61/100)` en Costanera/Islas y `Bajo (12/100)` en casco urbano sobre barranca (sin sudestada: `Moderado 46/100`), corrigiendo el `Muy Alto (90/100)` previo de GloFAS sin escala real.
 
 ---
 
