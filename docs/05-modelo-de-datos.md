@@ -351,6 +351,7 @@ export const WildfireSnapshotSchema = z.object({
     humidityUnder30: z.boolean(),
     windOver30: z.boolean(),
     conditionsMet: z.number().int().min(0).max(3),
+    evaluatedAt: IsoTimestampSchema.nullable().optional(),
   }),
   dryDaysCount: z.number().int().nonnegative().nullable(),
   nearbyCounts: z.object({
@@ -439,5 +440,6 @@ Todas las claves se prefijan con versión de esquema para evitar incompatibilida
 | :--- | :--- | :--- |
 | `alertaclima:v1:preferences` | `{ theme: 'system' \| 'light' \| 'dark', tempUnit: 'C' \| 'F', windUnit: 'kmh' \| 'ms', activeLocationId: string }` | < 1 KB |
 | `alertaclima:v1:favorites` | `LocationItem[]` | Máx. 10 ubicaciones |
+| `alertaclima:v1:last-location` | `LocationItem` (última localidad activa no favorita) | < 1 KB |
 | `alertaclima:v1:cache:index` | `string[]` (índice LRU de claves guardadas) | Máx. 10 ubicaciones |
 | `alertaclima:v1:cache:{lat2},{lon2}` | `{ cacheKey, weather?, airQuality?, flood?, wildfire?, savedAt }` | Máx. 10 ubicaciones (evicción LRU) |

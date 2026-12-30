@@ -3,7 +3,7 @@
 > **PWA personal de clima, calidad del aire/humo, riesgo de inundación e incendios para la Provincia de Buenos Aires (PBA)** — con ubicación inicial en **San Pedro** (`-33.6795, -59.6669`), arquitectura **USD 0** y fuentes abiertas verificadas.
 
 > [!IMPORTANT]
-> **Estado actual del proyecto:** **MVP verificado (Fase 4 completada)** — Apto para despliegue en **Vercel Hobby (USD 0)**. Consultá los resultados reales de pruebas, cobertura, seguridad, Lighthouse y evidencias visuales en [`docs/informe-de-verificacion.md`](docs/informe-de-verificacion.md).
+> **Estado actual del proyecto:** **`v0.4.3` verificada (Iteración 2 endurecida — Bloque A completo)** — Apta para despliegue en **Vercel Hobby (USD 0)**. Consultá los cambios recientes en [`CHANGELOG.md`](CHANGELOG.md) y el historial base de verificación en [`docs/informe-de-verificacion.md`](docs/informe-de-verificacion.md).
 
 ---
 
@@ -13,7 +13,7 @@ Integrar en una sola aplicación web rápida, instalable (PWA) y utilizable con 
 
 - **Clima actual y pronóstico (48 h y 7 días)** con fallback automático si falla la fuente primaria.
 - **Calidad del aire y humo (`PM2.5`, `PM10`, `CO`, `US AQI`)** en formato compacto en portada y detallado para episodios de humo provenientes de islas del Delta del Paraná.
-- **Riesgo de inundación determinístico** combinando lluvia acumulada (24 h, 72 h, 7 días) y anomalía de caudal fluvial (GloFAS v4).
+- **Riesgo de inundación determinístico (Modelo v2)** combinando altura real oficial del Río Paraná (INA SIyAH / Prefectura Naval en el corredor Paraná–Delta), factor sudestada, zonificación topográfica, lluvia acumulada (24 h, 72 h, 7 días) y caudal fluvial GloFAS v4 (5 años) con aislamiento completo para el interior de PBA.
 - **Riesgo de incendios y focos activos satelitales** combinando la Regla 30-30-30, déficit de lluvia, focos NASA FIRMS VIIRS en el bounding box PBA + Delta (`-63.5,-41.1,-56.6,-33.1`) y humo.
 - **Mapa interactivo vectorial** en modo claro y oscuro con capas conmutables (MapLibre GL JS + OpenFreeMap).
 - **Avisos estimados transparentes** claramente rotulados como no oficiales, con enlace directo al Sistema de Alerta Temprana del SMN.
@@ -30,8 +30,8 @@ Integrar en una sola aplicación web rápida, instalable (PWA) y utilizable con 
 | **Frontend PWA** | React + Vite + TypeScript estricto + `vite-plugin-pwa` (Workbox) | [`ADR-001`](docs/adr/ADR-001-frontend-pwa-react-vite-ts.md) |
 | **Proxy BFF & Hosting** | Vercel Hobby (Node.js con Web `Request`/`Response`, portable a Cloudflare Workers) | [`ADR-002`](docs/adr/ADR-002-bff-proxy-hosting-y-cache.md) |
 | **Mapas** | MapLibre GL JS (BSD-3-Clause) + OpenFreeMap (`liberty` y `dark`) | [`ADR-003`](docs/adr/ADR-003-motor-de-mapas-y-teselas.md) |
-| **Fuentes de datos** | Open-Meteo (Forecast, Air Quality, Geocoding, Flood/GloFAS), MET Norway (fallback), NASA FIRMS (VIIRS NRT) | [`ADR-004`](docs/adr/ADR-004-fuentes-de-datos-y-estrategia-pba.md) |
-| **Contratos y Riesgo** | Zod + motor determinístico puro en `shared/risk/` | [`ADR-005`](docs/adr/ADR-005-modelo-de-riesgo-inundacion-e-incendio.md) |
+| **Fuentes de datos** | Open-Meteo (Forecast, Air Quality, Geocoding, Flood/GloFAS), INA SIyAH (hidrometría real Paraná/PNA), MET Norway (fallback), NASA FIRMS (VIIRS NRT) | [`ADR-004`](docs/adr/ADR-004-fuentes-de-datos-y-estrategia-pba.md), [`ADR-006`](docs/adr/ADR-006-hidrometria-real-ina-y-resiliencia-sre.md) |
+| **Contratos y Riesgo** | Zod + motor determinístico puro en `shared/risk/` (Modelo Hidrológico v2) | [`ADR-005`](docs/adr/ADR-005-modelo-de-riesgo-inundacion-e-incendio.md), [`ADR-007`](docs/adr/ADR-007-modelo-hidrologico-v2-sudestada-y-topologia.md) |
 | **Calidad y CI** | ESLint, Prettier, Vitest, Playwright, GitHub Actions | [`docs/09`](docs/09-testing-y-calidad.md), [`docs/10`](docs/10-devops-y-despliegue.md) |
 
 ---
@@ -57,7 +57,7 @@ dev-tiempo/
 ## Índice de documentación
 
 - **Registro de verificación:** [`docs/fuentes.md`](docs/fuentes.md)
-- **ADRs aprobados:** [`ADR-001`](docs/adr/ADR-001-frontend-pwa-react-vite-ts.md) · [`ADR-002`](docs/adr/ADR-002-bff-proxy-hosting-y-cache.md) · [`ADR-003`](docs/adr/ADR-003-motor-de-mapas-y-teselas.md) · [`ADR-004`](docs/adr/ADR-004-fuentes-de-datos-y-estrategia-pba.md) · [`ADR-005`](docs/adr/ADR-005-modelo-de-riesgo-inundacion-e-incendio.md)
+- **ADRs aprobados:** [`ADR-001`](docs/adr/ADR-001-frontend-pwa-react-vite-ts.md) · [`ADR-002`](docs/adr/ADR-002-bff-proxy-hosting-y-cache.md) · [`ADR-003`](docs/adr/ADR-003-motor-de-mapas-y-teselas.md) · [`ADR-004`](docs/adr/ADR-004-fuentes-de-datos-y-estrategia-pba.md) · [`ADR-005`](docs/adr/ADR-005-modelo-de-riesgo-inundacion-e-incendio.md) · [`ADR-006`](docs/adr/ADR-006-hidrometria-real-ina-y-resiliencia-sre.md) · [`ADR-007`](docs/adr/ADR-007-modelo-hidrologico-v2-sudestada-y-topologia.md)
 - **Especificación técnica completa:**
   - [`00-vision-y-alcance.md`](docs/00-vision-y-alcance.md)
   - [`01-requisitos.md`](docs/01-requisitos.md)

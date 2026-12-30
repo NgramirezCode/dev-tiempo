@@ -1,7 +1,7 @@
 # 07 · Lógica Determinística de Riesgo (Inundación, Incendio, Humo y Avisos)
 
-> **Estado del documento:** Actualizado a Modelo Hidrológico v2 (Iteración 2 — v0.4.0)  
-> **Fecha:** 2026-12-29  
+> **Estado del documento:** Actualizado a `v0.4.3` (Modelo Hidrológico v2 endurecido — Bloque A4)  
+> **Fecha:** 2026-12-30  
 > **Ubicación del código:** `shared/risk/` (`floodRisk.ts`, `wildfireRisk.ts`, `estimatedAlerts.ts`, `geo.ts`)  
 > **ADRs vinculantes:** [`ADR-005`](adr/ADR-005-modelo-de-riesgo-inundacion-e-incendio.md), [`ADR-006`](adr/ADR-006-hidrometria-real-ina-y-resiliencia-sre.md), [`ADR-007`](adr/ADR-007-modelo-hidrologico-v2-sudestada-y-topologia.md)
 
@@ -65,9 +65,9 @@ $$\text{pluvialSubIndex} = \min\!\big(100,\ \text{round}(\max(S_{24},\ S_{72}) +
 
 ### 2.2 Sub-índice Fluvial v2: Escala Real INA/PNA + Sudestada + Fallback GloFAS 5 años (`ADR-007`)
 
-1. **Prioridad 1 — Altura real vs. cotas oficiales (`gaugeSubIndex`):** cuando existe una estación INA/PNA a `<= 35 km` con lectura fresca (`<= 24 h`), el nivel base se interpola frente a sus cotas oficiales de alerta ($A$) y evacuación ($E$, ej. San Pedro `3,40 / 3,60 m`): `< A - 0,60` (`0–24`), `A - 0,60..A` (`25–49`), `A..E` (`50–74`), `>= E` (`75–100`), más `+6 pts` si `delta24h >= +0,10 m`, `+6 pts` si `>= 2` puertos aguas arriba están en alerta/evacuación y bono de **sudestada** (`+4..+15 pts` ante viento sostenido sector `110°–195°` ESE–S en próximas 24 h).
-2. **Zonificación topológica:** diferencia explícitamente `Casco urbano (barranca)` (gobernado por lluvia local), `Costanera, puerto y bajos ribereños` y `Islas del Delta y canales`.
-3. **Prioridad 2 — Tendencia de cuenca y fallback GloFAS v4 (5 años / `1825 d`):** si INA no está disponible o la localidad está fuera del corredor Paraná/Delta, evalúa `p50/p75/p90/p97` sobre 5 años (`1825 d`), ventana pico exacta de 7 días y tope preventivo `74` (`Alto`) si el caudal modelado está en descenso (`trend3dPct <= -1 %`).
+1. **Prioridad 1 — Altura real vs. cotas oficiales (`gaugeSubIndex`):** cuando existe una estación INA/PNA a `<= 35 km` con lectura fresca (`<= 24 h`), el nivel base se interpola frente a sus cotas oficiales de alerta ($A$) y evacuación ($E$, ej. San Pedro `3,40 / 3,60 m`): `< A - 0,60` (`0–24`), `A - 0,60..A` (`25–49`), `A..E` (`50–74`), `>= E` (`75–100`), más `+6 pts` si `delta24h >= +0,10 m`, `+6 pts` si `>= 2` puertos aguas arriba están en alerta/evacuación y bono de **sudestada** (`+4..+15 pts` ante viento sostenido sector `110°–195°` ESE–S en próximas 24 h). Si la estación primaria presenta `isStale: true` (`> 24 h`), se marca `status: 'degraded'` con factor explícito `hydrology-station-stale` y se cae a GloFAS sin mezclar la altura obsoleta con el puntaje.
+2. **Zonificación topológica y dominancia pluvial:** diferencia explícitamente `Casco urbano (barranca)` (gobernado por lluvia local), `Costanera, puerto y bajos ribereños` y `Islas del Delta y canales`. Cuando domina una lluvia extrema (p. ej. `>= 50 mm` / `pluvialSubIndex >= fluvialSubIndex + 20`) con río bajo, el título, factor principal y resúmenes reflejan riesgo **pluvial/urbano** en vez de costanera/islas.
+3. **Aislamiento del interior de PBA (`> 60 km` del corredor Paraná) y fallback GloFAS v4 (5 años / `1825 d`):** para localidades del interior bonaerense (Pergamino, Tandil, Bahía Blanca, La Plata), `/api/flood` omite INA por completo, entrega `corridorStations: []` y `topographicZones: []` sin referencias al corredor Paraná, San Pedro ni "Ruta 9", y evalúa lluvia + GloFAS v4 (`1825 d`, `p50/p75/p90/p97`, tope preventivo `74` si `trend3dPct <= -1 %`).
 4. **Bono compuesto pluvial + fluvial:** `+0,15 × min(P, F)` se aplica solo cuando ambos sub-índices son `>= 25` (`Moderado`).
 
 > **Validación sobre San Pedro (2026-12-29):** Con altura real `3,17 m` (alerta `3,40 m`), onda aguas arriba en alerta/evacuación (`+6 pts`) y sudestada prevista el 30/12 (`+15 pts`), el modelo v2 clasifica `Alto (61/100)` en Costanera/Islas y `Bajo (12/100)` en casco urbano sobre barranca (sin sudestada: `Moderado 46/100`), corrigiendo el `Muy Alto (90/100)` previo de GloFAS sin escala real.
@@ -103,11 +103,13 @@ Se evalúa sobre la condición más desfavorable entre el estado actual y el pic
    - `≤ 12 km/h` → `0` pts
    - `12 – 30 km/h` → interpolación lineal `0 – 20` pts
    - `> 30 km/h` (cumple condición 30-30-30) → `25` pts
-4. **Déficit de Lluvia Antecedente ($S_{\text{dry}}$, `0–25` pts):** días consecutivos (`dryDaysCount`, ventana de 7 días previos) con lluvia diaria `< 2,0 mm`:
-   - `0 – 2 días`: `0` pts
+4. **Déficit de Lluvia Antecedente ($S_{\text{dry}}$, `0–25` pts):** días consecutivos (`dryDaysCount`, ventana de 7 días previos; se reinicia a `0` si hoy llovió `>= 2 mm`) con lluvia diaria `< 2,0 mm`:
+   - `0 – 2 días` con `last7dMm >= 5 mm`: `0` pts (`+8` pts si `dryDays < 3` pero `last7dMm < 5 mm`)
    - `3 – 4 días`: `8` pts
    - `5 – 6 días`: `15` pts
-   - `≥ 7 días` (o `last7dMm < 5 mm`): `25` pts
+   - `≥ 7 días` (o `dryDays >= 3 && last7dMm < 5 mm`): `25` pts
+
+*(Se evalúa co-ocurrencia horaria suprimiendo horas con precipitación `>= 2 mm`, incluyendo la condición actual húmeda, y exponiendo `rule303030.evaluatedAt`.)*
 
 **Regla de disparo 30-30-30 completa:**
 $$\text{meteorologicalSubIndex} = \begin{cases} \max(75,\ \min(100,\ S_T + S_{HR} + S_V + S_{\text{dry}})) & \text{si } T > 30 \land HR < 30 \land V > 30 \\ \min(100,\ S_T + S_{HR} + S_V + S_{\text{dry}}) & \text{en caso contrario} \end{cases}$$
@@ -135,7 +137,7 @@ Sean:
 | Focos solo entre `15–50 km` con $1{,}0 \le W_{50} < 3{,}0$ | `32` | `moderate` |
 | Focos solo entre `15–50 km` con $3{,}0 \le W_{50} < 10{,}0$ | `54` | `high` |
 | Focos solo entre `15–50 km` con $W_{50} \ge 10{,}0$ | `68` | `high` |
-| Focos en `≤ 15 km` con $0 < W_{15} < 0{,}75$ (ej. 1–3 focos `low` aislados) | `28` | `moderate` *(nunca `high` solo con `low`)* |
+| Focos en `≤ 15 km` con $0 < W_{15} < 0{,}75$ (o solo focos `low`, tope `≤ 35`) | `28 – 35` | `moderate` *(nunca `high` si no hay ningún foco `nominal`/`high`)* |
 | Focos en `≤ 15 km` con $0{,}75 \le W_{15} < 2{,}5$ (1–3 focos `nominal`/`high`) | `62` | `high` |
 | Focos en `≤ 15 km` con $W_{15} \ge 2{,}5$ (o $W_{15} \ge 1{,}0$ y $\text{FRP}_{\max,15} \ge 50\text{ MW}$) | `85 – 100` | `very_high` |
 
@@ -169,7 +171,7 @@ Tomando los sub-índices no nulos ordenados de mayor a menor $[s_1, s_2, \dots]$
 
 ## 4. Generación determinística de Avisos Estimados (`shared/risk/estimatedAlerts.ts`)
 
-Cada aviso generado lleva obligatoriamente `kind: 'estimated_advisory'` y el enlace `https://www.smn.gob.ar/alertas`:
+Cada aviso generado lleva obligatoriamente `kind: 'estimated_advisory'`, respeta la ventana estricta `current + next24h`, filtra disparadores con `impact !== 'low'`, adapta unidades (`°C`/`°F`, `km/h`/`m/s`) y expone referencias oficiales por dominio (**PNA + INA** para crecida en corredor Paraná; **SAT SMN** `https://www.smn.gob.ar/alertas` para clima, incendios, humo e inundación pluvial en interior PBA):
 
 | Condición disparadora (próximas 24 h o actual) | Dominio | Severidad |
 | :--- | :--- | :---: |

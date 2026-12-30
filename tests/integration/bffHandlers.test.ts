@@ -581,7 +581,7 @@ describe('Integración de endpoints BFF (/api/*)', () => {
     expect(res.status).toBe(200);
     expect(text).not.toContain('REAL_SECRET_KEY_XYZ');
     const json = JSON.parse(text);
-    expect(json.version).toBe('0.4.2');
+    expect(json.version).toBe('0.4.3');
     expect(json.firmsConfigured).toBe(true);
     expect(json.metUserAgentConfigured).toBe(true);
   });

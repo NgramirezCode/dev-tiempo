@@ -4,6 +4,34 @@ Todos los cambios relevantes de **dev-tiempo (AlertaClima)** se documentan en es
 
 ---
 
+## [0.4.3] - 2026-12-30 (Endurecimiento Integral — Bloque A1–A5: Responsive Móvil, Blindaje BFF, PWA, Calibración PBA y QA)
+
+### Corregido
+- **Responsive móvil, accesibilidad y corredor colapsable (A1 — `AUD-01..06`, `AUD-29`, `AUD-36..38`):**
+  - Eliminada la trampa de scroll vertical anidado en `.table-wrapper-corridor` (`max-height` removido en móvil); en viewports `< 640 px` el corredor Paraná se colapsa a 4 estaciones prioritarias (estación local arriba + críticas/cercanas) con botón accesible *"Ver las 11 estaciones del corredor"* (`aria-expanded`, `aria-controls`, `>= 44 px`).
+  - Corregido `.data-table caption` (`display: block; width: 100%`), `flex-shrink: 0` en iconos del header, targets táctiles `>= 44×44 px` en botones/enlaces interactivos, encabezados `<h2>` en modales (único `<h1>` por vista), combobox ARIA completo (`role="combobox"`, `aria-activedescendant`, navegación por flechas y `Enter`), contraste de bordes `>= 3:1` (`--border-strong` y `--risk-low-border`), eliminación de `(UTC-3)` duplicado en celdas tabulares, foco programático en `<h1>` al cambiar de pestaña, tabla accesible `<details>` bajo el gráfico SVG GloFAS y popups de MapLibre con tokens claro/oscuro.
+- **Blindaje de adaptadores BFF y caché degradada (A2 — `AUD-07..11`, `AUD-23`, `AUD-26`, `AUD-27`):**
+  - Reemplazado `z.coerce.number()` en `api/_lib/adapters/inaHydrology.ts` por preprocesamiento numérico estricto que convierte `""`/espacios/`null` en `null` (evitando falsas cotas `0 m` y falsas alertas de evacuación).
+  - En `/api/wildfire` degradado (`firmsAvailable === false` o `MISSING_CONFIG`), emisión estricta de `Cache-Control: no-store` para no envenenar el Edge CDN.
+  - Refuerzos en MET Norway (`next_6_hours` precipitación, `Expires`/`If-Modified-Since`/`304`, `isDay` nocturno y paso más cercano), Open-Meteo Forecast (acotado `[0..100]`/`[0..360)`), Air Quality (`currentHourIdx`), NASA FIRMS CSV (límite `5 MB` / `15.000` filas, cabecera estricta, truncado seguro `<= 32` chars), fallback MET Norway en `/api/flood` y respaldo INA `/a5` por estación cercana `<= 35 km` sin resetear el *circuit breaker* WFS. Se mantienen operativos `/api/hydrology/stations` y `/api/wildfire/hotspots` (`8/12` funciones en Vercel Hobby) con imports ESM relativos `.js` verificados bajo `NodeNext`.
+- **Race conditions cliente, persistencia y ciclo PWA (A3 — `AUD-13`, `AUD-14`, `AUD-25`, `AUD-28`, `AUD-34`, `AUD-35`):**
+  - `AbortController` por dominio/solicitud + limpieza atómica de estado al cambiar de ciudad; el cambio `24 h / 48 h` en mapa consulta únicamente `/api/wildfire` (1 petición).
+  - `storage.ts` valida estructuralmente snapshots cacheados, aplica evicción LRU ante `QuotaExceededError`, barre claves huérfanas `alertaclima:*`, persiste `lastLocation` no favorita y expone `resetAll()`.
+  - `ErrorBoundary` agrega botón *"Recargar aplicación"*; `MapView` mantiene nombre actualizado en popups y auto-recentra al cambiar localidad.
+  - PWA migrada a `registerType: 'prompt'` con banner limpio de actualización disponible, recuperación única anti-bucle en `vite:preloadError`, precaché Workbox sin duplicados (`15` entradas únicas, `~431 KiB`), `networkTimeoutSeconds: 9` y `orientation: 'any'`.
+- **Aislamiento interior PBA, calibración pluvial/INA obsoleto y copy (A4 — `AUD-15..21`, `AUD-30`, `AUD-31`):**
+  - Localidades del interior de PBA (`Pergamino`, `Tandil`, `Bahía Blanca`, `La Plata`, `> 60 km` del corredor Paraná) quedan 100 % aisladas del corredor Paraná, de San Pedro y de menciones a "Ruta 9" (0 llamadas INA en `/api/flood`, `Cache-Control: s-maxage=10800`, avisos `est-flood` hacia SAT SMN).
+  - Cuando domina lo pluvial extremo (p. ej. `110 mm`) con río bajo, el título, factor principal y zonificación reflejan riesgo **pluvial/urbano** y no costanera/islas.
+  - Si INA reporta `isStale: true` (`> 24 h`), se marca `status: 'degraded'` con factor explícito `hydrology-station-stale` y aviso en UI sin mezclar la altura obsoleta con GloFAS.
+  - En `wildfireRisk` y `estimatedAlerts`: supresión de `currentCandidate` húmedo, `rule303030.evaluatedAt`, corrección de `dryDays=0` con `< 5 mm` en 7 d, tope `<= 35` para focos exclusivamente `low`, ventana estricta `current + next24h`, filtrado de factores `impact !== 'low'`, soporte completo de `°F`/`m/s`, normalización de `-0,0`, rechazo de fechas inexistentes (`2026-02-30`), badge violeta `.risk-low_water` para *Aguas bajas*, CTA *"Ver todos los avisos (N)"* en `AlertsPanel` compacto y lenguaje claro en `es-AR` sin jerga interna.
+
+### Pruebas y Seguridad (A5 — `AUD-22`, `AUD-32`, `AUD-33`)
+- **Cobertura ampliada (`vitest.config.ts`):** Inclusión efectiva de todos los handlers `api/**/index.ts` y `src/services/**/*.ts` con gates de cobertura activos (`shared/risk` `98,97 %` líneas, `src/services` `93,39 %` líneas, `api/` `>= 80 %`).
+- **Actualización de `devDependencies`:** Actualizados `vite@6.4.6`, `vitest@5.1.2`, `@vitest/coverage-v8@5.1.2` y `jsdom@27.4.0`, resolviendo las 2 vulnerabilidades críticas (`tinypool`), 2 altas (`parse5`/`jsdom`) y 3 moderadas (`@vitest/mocker`/`test-exclude`); `npm audit --omit=dev` permanece en **0 vulnerabilidades** (con gate agregado en CI). Las 4 moderadas restantes corresponden a `workbox-build@7.4.1 -> glob@11 -> minimatch@10` en tiempo de build (bloqueo upstream de major sin parche compatible aún en `workbox-build`; degradar con `npm audit fix` regresionaría a `workbox-build@7.3.0` y `glob@7`).
+- **Nuevas suites E2E Playwright (`10/10` en verde):** `tests/e2e/mobile-responsive.spec.ts` (`320×568` 100 % y 125 %, `360×800`, `844×390`, `<caption>`, `0` overflow, targets `>= 44 px`, cambio rápido de ciudad y toggle `24 h/48 h` aislado) y `tests/e2e/pwa-offline.spec.ts` (registro real de Service Worker Workbox y recarga 100 % offline).
+
+---
+
 ## [0.4.2] - 2026-12-29 (Parche de pulido — Catálogo PNA, Gráfico GloFAS, Enlaces Hidrológicos y Mapa)
 
 ### Corregido
