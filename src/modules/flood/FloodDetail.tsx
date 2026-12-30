@@ -11,10 +11,15 @@ import {
 import type { FloodRiskSnapshot } from '@shared/schemas/flood';
 import type { HydrologyOfficialStatus, HydrologyTrend } from '@shared/schemas/hydrology';
 import { ExternalLink, RefreshCw, Waves, Wind } from 'lucide-react';
-import { useId } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { AttributionFooter } from '@/components/AttributionFooter';
 import { RiskBadge } from '@/components/RiskBadge';
 import { MESSAGES_ES_AR } from '@/i18n/es-AR';
+import {
+  COMPACT_CORRIDOR_LIMIT,
+  selectCompactCorridorStations,
+  useCompactViewport,
+} from '@/modules/flood/corridorCompact';
 import type { ClientApiError } from '@/services/apiClient';
 
 interface FloodDetailProps {
@@ -48,9 +53,9 @@ function statusToRiskLevel(status: HydrologyOfficialStatus) {
 }
 
 function getGaugeLabelTransform(pct: number): string {
-  if (pct <= 12) return 'translateX(0%)';
-  if (pct >= 88) return 'translateX(-90%)';
-  if (pct >= 82) return 'translateX(-68%)';
+  if (pct <= 16) return 'translateX(0%)';
+  if (pct >= 84) return 'translateX(-95%)';
+  if (pct >= 72) return 'translateX(-75%)';
   return 'translateX(-50%)';
 }
 
@@ -68,6 +73,19 @@ export function FloodDetail({
   onRetry,
 }: FloodDetailProps) {
   const corridorCaptionId = useId();
+  const corridorTableId = useId();
+  const isCompactViewport = useCompactViewport();
+  const [corridorExpanded, setCorridorExpanded] = useState(false);
+
+  const corridorStations = useMemo(() => flood?.corridorStations ?? [], [flood?.corridorStations]);
+  const canCollapseCorridor = isCompactViewport && corridorStations.length > COMPACT_CORRIDOR_LIMIT;
+  const visibleCorridorStations = useMemo(
+    () =>
+      canCollapseCorridor && !corridorExpanded
+        ? selectCompactCorridorStations(corridorStations)
+        : corridorStations,
+    [canCollapseCorridor, corridorExpanded, corridorStations],
+  );
 
   if (!flood) {
     return (
@@ -90,7 +108,6 @@ export function FloodDetail({
   }
 
   const station = flood.primaryStation ?? null;
-  const corridorStations = flood.corridorStations ?? [];
   const sudestada = flood.sudestadaMetrics ?? null;
   const topoZones = flood.topographicZones ?? [];
   const officialLinks = flood.officialLinks ?? {
@@ -295,7 +312,6 @@ export function FloodDetail({
               target="_blank"
               rel="noopener noreferrer"
               className="btn btn-secondary"
-              style={{ minHeight: '36px', padding: '0.25rem 0.75rem' }}
             >
               <span>Consultar INA SIyAH</span>
               <ExternalLink size={14} aria-hidden="true" />
@@ -305,7 +321,6 @@ export function FloodDetail({
               target="_blank"
               rel="noopener noreferrer"
               className="btn btn-secondary"
-              style={{ minHeight: '36px', padding: '0.25rem 0.75rem' }}
             >
               <span>Consultar Prefectura Naval (PNA)</span>
               <ExternalLink size={14} aria-hidden="true" />
@@ -424,57 +439,79 @@ export function FloodDetail({
 
       {/* Tabla del corredor hidrométrico (aguas arriba -> estación local -> aguas abajo) */}
       {corridorStations.length > 0 && (
-        <div
-          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Contenedor de tabla desplazable por teclado (WCAG 2.1.1)
-          tabIndex={0}
-          role="region"
-          aria-labelledby={corridorCaptionId}
-          className="table-wrapper table-wrapper-corridor"
-        >
-          <table className="data-table stations-table tabular-nums">
-            <caption id={corridorCaptionId}>
-              Corredor Río Paraná y Delta (INA SIyAH / PNA — aguas arriba hacia aguas abajo)
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Puerto</th>
-                <th scope="col">Altura</th>
-                <th scope="col">Var. 24 h</th>
-                <th scope="col">Alerta / Evac.</th>
-                <th scope="col">Estado</th>
-                <th scope="col">Lectura (UTC-3)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {corridorStations.map((st) => (
-                <tr
-                  key={st.stationId}
-                  className={st.role === 'primary' ? 'station-row-primary' : ''}
-                >
-                  <th scope="row">
-                    {st.name}
-                    {st.role === 'primary' && <span className="station-local-pill">Local</span>}
-                  </th>
-                  <td>
-                    <strong>{formatHeightM(st.heightM)}</strong>
-                  </td>
-                  <td>
-                    {formatSignedDeltaM(st.delta24hM)} ({TREND_LABELS_ES[st.trend]})
-                  </td>
-                  <td>
-                    {formatHeightM(st.alertLevelM)} / {formatHeightM(st.evacuationLevelM)}
-                  </td>
-                  <td>
-                    <RiskBadge
-                      level={statusToRiskLevel(st.officialStatus)}
-                      labelOverride={OFFICIAL_STATUS_LABELS_ES[st.officialStatus]}
-                    />
-                  </td>
-                  <td>{formatDateTimeAr(st.observedAt)}</td>
+        <div className="corridor-table-section">
+          <div
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Contenedor de tabla desplazable por teclado (WCAG 2.1.1)
+            tabIndex={0}
+            role="region"
+            aria-labelledby={corridorCaptionId}
+            className="table-wrapper table-wrapper-corridor"
+          >
+            <table id={corridorTableId} className="data-table stations-table tabular-nums">
+              <caption id={corridorCaptionId}>
+                Corredor Río Paraná y Delta (INA SIyAH / PNA — aguas arriba hacia aguas abajo)
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Puerto</th>
+                  <th scope="col">Altura</th>
+                  <th scope="col">Var. 24 h</th>
+                  <th scope="col">Alerta / Evac.</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col">Lectura (UTC-3)</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {visibleCorridorStations.map((st) => (
+                  <tr
+                    key={st.stationId}
+                    className={st.role === 'primary' ? 'station-row-primary' : ''}
+                  >
+                    <th scope="row">
+                      {st.name}
+                      {st.role === 'primary' && <span className="station-local-pill">Local</span>}
+                    </th>
+                    <td>
+                      <strong>{formatHeightM(st.heightM)}</strong>
+                    </td>
+                    <td>
+                      {formatSignedDeltaM(st.delta24hM)} ({TREND_LABELS_ES[st.trend]})
+                    </td>
+                    <td>
+                      {formatHeightM(st.alertLevelM)} / {formatHeightM(st.evacuationLevelM)}
+                    </td>
+                    <td>
+                      <RiskBadge
+                        level={statusToRiskLevel(st.officialStatus)}
+                        labelOverride={OFFICIAL_STATUS_LABELS_ES[st.officialStatus]}
+                      />
+                    </td>
+                    <td>{formatDateTimeAr(st.observedAt, undefined, undefined, false)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {canCollapseCorridor && (
+            <div className="corridor-toggle-wrap">
+              <span className="meta-text">
+                {corridorExpanded
+                  ? `Mostrando las ${corridorStations.length} estaciones del corredor.`
+                  : `Mostrando ${visibleCorridorStations.length} estaciones prioritarias de ${corridorStations.length}.`}
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary corridor-toggle-btn"
+                aria-expanded={corridorExpanded}
+                aria-controls={corridorTableId}
+                onClick={() => setCorridorExpanded((prev) => !prev)}
+              >
+                {corridorExpanded
+                  ? 'Mostrar solo estaciones principales'
+                  : `Ver las ${corridorStations.length} estaciones del corredor`}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -654,6 +691,34 @@ export function FloodDetail({
             Línea punteada: p90 de 5 años ({formatDischargeM3s(flood.fluvialMetrics.baselineP90M3s)}
             ).
           </figcaption>
+          <details className="glofas-data-details">
+            <summary>
+              Ver tabla de datos del gráfico GloFAS ({flood.dischargeSeries.length} días)
+            </summary>
+            <div className="glofas-data-table-wrap">
+              <table className="glofas-data-table tabular-nums">
+                <caption className="visually-hidden">
+                  Serie diaria de caudal modelado GloFAS
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Fecha</th>
+                    <th scope="col">Caudal</th>
+                    <th scope="col">Tramo</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {flood.dischargeSeries.map((pt) => (
+                    <tr key={pt.date}>
+                      <th scope="row">{formatCalendarDateAr(pt.date, false)}</th>
+                      <td>{formatDischargeM3s(pt.dischargeM3s)}</td>
+                      <td>{pt.isForecast ? 'Pronóstico' : 'Observado'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
         </figure>
       )}
 

@@ -139,13 +139,20 @@ select {
   min-height: 44px;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--surface-subtle);
   color: var(--text-primary);
   font-weight: 600;
   cursor: pointer;
   max-width: 100%;
   text-align: left;
+}
+
+.location-trigger svg,
+.icon-btn svg,
+.btn svg,
+.nav-tab svg {
+  flex-shrink: 0;
 }
 
 .location-trigger:hover {
@@ -173,12 +180,32 @@ select {
   min-height: 44px;
   padding: 0 var(--space-3);
   border-radius: var(--radius-md);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text-primary);
   cursor: pointer;
   font-size: 0.875rem;
   font-weight: 500;
+}
+
+@media (max-width: 399px) {
+  .app-header-inner {
+    padding: var(--space-2);
+    gap: var(--space-1);
+  }
+
+  .location-trigger {
+    padding: var(--space-2);
+    gap: var(--space-1);
+  }
+
+  .header-actions {
+    gap: var(--space-1);
+  }
+
+  .icon-btn {
+    padding: 0;
+  }
 }
 
 .icon-btn:hover:not(:disabled) {
@@ -217,7 +244,7 @@ select {
 
 .btn-secondary {
   background-color: var(--surface-subtle);
-  border-color: var(--border);
+  border-color: var(--border-strong);
   color: var(--text-primary);
 }
 
@@ -311,7 +338,7 @@ select {
   .nav-tab {
     width: auto;
     flex-direction: row;
-    min-height: 40px;
+    min-height: 44px;
     padding: var(--space-2) var(--space-3);
     gap: var(--space-1);
     font-size: 0.875rem;
@@ -554,7 +581,7 @@ select {
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-lg);
-  border: 1.5px solid var(--border);
+  border: 1.5px solid var(--border-strong);
   background-color: var(--surface);
   cursor: pointer;
   width: 100%;
@@ -753,7 +780,8 @@ select {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-block-size: 28px;
+  min-block-size: 44px;
+  padding-block: var(--space-1);
 }
 
 .alert-kind-tag {
@@ -814,7 +842,7 @@ select {
   min-height: 44px;
   padding: 0 var(--space-3);
   border-radius: var(--radius-pill);
-  border: 1.5px solid var(--border);
+  border: 1.5px solid var(--border-strong);
   background-color: var(--surface);
   color: var(--text-primary);
   font-size: 0.8125rem;
@@ -837,8 +865,90 @@ select {
   min-height: 320px;
   border-radius: var(--radius-lg);
   overflow: hidden;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background-color: var(--surface-subtle);
+}
+
+@media (max-height: 450px) {
+  .app-main {
+    padding: var(--space-2) var(--space-3);
+    gap: var(--space-2);
+  }
+
+  .view-header h1 {
+    font-size: 1.125rem;
+  }
+
+  .card {
+    padding: var(--space-3);
+    gap: var(--space-2);
+  }
+
+  .map-controls-bar {
+    gap: var(--space-1);
+  }
+
+  .map-container-wrap {
+    height: min(55vh, 260px);
+    min-height: 220px;
+  }
+}
+
+/* Popups MapLibre adaptados a claro/oscuro y target táctil accesible */
+.maplibregl-popup-content {
+  background-color: var(--surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) 2.75rem var(--space-3) var(--space-3);
+  box-shadow: var(--shadow-md);
+}
+
+.maplibregl-popup-anchor-top .maplibregl-popup-tip {
+  border-bottom-color: var(--surface);
+}
+
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
+  border-top-color: var(--surface);
+}
+
+.maplibregl-popup-anchor-left .maplibregl-popup-tip {
+  border-right-color: var(--surface);
+}
+
+.maplibregl-popup-anchor-right .maplibregl-popup-tip {
+  border-left-color: var(--surface);
+}
+
+.maplibregl-popup-close-button {
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--text-primary);
+  font-size: 1.25rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+}
+
+.maplibregl-popup-close-button:hover {
+  background-color: var(--surface-subtle);
+}
+
+.map-popup-body {
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.map-popup-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  margin-top: 4px;
+  font-weight: 600;
+  color: var(--primary);
 }
 
 .below-fold-section {
@@ -1111,6 +1221,71 @@ select {
   max-block-size: min(760px, 88vh);
 }
 
+.corridor-table-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.corridor-toggle-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@media (max-width: 639px), (max-height: 450px) {
+  .table-wrapper-corridor {
+    max-block-size: none;
+    overflow-y: visible;
+  }
+}
+
+@media (max-width: 639px) {
+  .table-wrapper {
+    max-block-size: none;
+    overflow-y: visible;
+  }
+}
+
+/* Tabla accesible colapsable para el gráfico SVG GloFAS */
+.glofas-data-details {
+  margin-top: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+}
+
+.glofas-data-details > summary {
+  cursor: pointer;
+  padding: var(--space-2) var(--space-3);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.glofas-data-table-wrap {
+  overflow-x: auto;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.glofas-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.glofas-data-table th,
+.glofas-data-table td {
+  padding: var(--space-1) var(--space-3);
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
 .data-table {
   width: 100%;
   border-collapse: separate;
@@ -1153,14 +1328,31 @@ select {
   border-bottom: 1px solid var(--border-subtle);
 }
 
+.data-table.stations-table td:nth-child(2),
+.data-table.stations-table td:nth-child(3),
+.data-table.stations-table td:nth-child(4) {
+  white-space: nowrap;
+}
+
 @container (width < 580px) {
   .data-table,
+  .data-table caption,
   .data-table thead,
   .data-table tbody,
   .data-table tr,
   .data-table th,
   .data-table td {
     display: block;
+  }
+
+  .data-table caption {
+    width: 100%;
+  }
+
+  .data-table.stations-table td:nth-child(2),
+  .data-table.stations-table td:nth-child(3),
+  .data-table.stations-table td:nth-child(4) {
+    white-space: normal;
   }
 
   .data-table thead {
@@ -1242,7 +1434,7 @@ dialog.app-dialog::backdrop {
   min-height: 44px;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
-  border: 1.5px solid var(--border);
+  border: 1.5px solid var(--border-strong);
   background-color: var(--bg);
   color: var(--text-primary);
 }
@@ -1262,8 +1454,14 @@ dialog.app-dialog::backdrop {
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
+  border: 1.5px solid var(--border-subtle);
   background-color: var(--surface-subtle);
+}
+
+.location-result-active {
+  border-color: var(--primary);
+  background-color: var(--info-bg);
+  color: var(--info-fg);
 }
 
 .location-select-btn {
@@ -1273,7 +1471,7 @@ dialog.app-dialog::backdrop {
   border: none;
   padding: var(--space-1) 0;
   cursor: pointer;
-  min-height: 40px;
+  min-height: 44px;
 }
 
 .favorites-chips {
@@ -1286,10 +1484,10 @@ dialog.app-dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 var(--space-3);
   border-radius: var(--radius-pill);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background-color: var(--surface-subtle);
   cursor: pointer;
   font-size: 0.875rem;
@@ -1303,11 +1501,12 @@ dialog.app-dialog::backdrop {
   padding: 4px;
   border-radius: var(--radius-md);
   background-color: var(--surface-subtle);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-strong);
 }
 
 .segmented-btn {
-  min-height: 40px;
+  min-height: 44px;
+  min-width: 44px;
   padding: var(--space-1) var(--space-3);
   border: none;
   border-radius: var(--radius-sm);
@@ -1316,6 +1515,14 @@ dialog.app-dialog::backdrop {
   font-weight: 600;
   font-size: 0.875rem;
   cursor: pointer;
+}
+
+.source-license-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  font-size: 0.8125rem;
 }
 
 .segmented-btn[aria-pressed='true'] {

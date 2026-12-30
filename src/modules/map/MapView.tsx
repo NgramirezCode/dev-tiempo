@@ -22,6 +22,11 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AttributionFooter } from '@/components/AttributionFooter';
 import { RiskBadge } from '@/components/RiskBadge';
 import { MESSAGES_ES_AR } from '@/i18n/es-AR';
+import {
+  COMPACT_CORRIDOR_LIMIT,
+  selectCompactCorridorStations,
+  useCompactViewport,
+} from '@/modules/flood/corridorCompact';
 
 const MAP_STYLE_LIGHT = import.meta.env.VITE_MAP_STYLE_LIGHT || OFFICIAL_URLS.openFreeMapStyleLight;
 const MAP_STYLE_DARK = import.meta.env.VITE_MAP_STYLE_DARK || OFFICIAL_URLS.openFreeMapStyleDark;
@@ -269,10 +274,7 @@ function LocationPinLegendSwatch({ isDark }: { isDark: boolean }) {
 
 function buildSafeLocationPopupElement(locationName: string, floodLevel: string): HTMLElement {
   const root = document.createElement('div');
-  root.style.fontFamily = 'system-ui, sans-serif';
-  root.style.fontSize = '13px';
-  root.style.lineHeight = '1.45';
-  root.style.color = '#0F172A';
+  root.className = 'map-popup-body';
 
   const title = document.createElement('strong');
   title.textContent = `Ubicación activa: ${locationName}`;
@@ -326,10 +328,7 @@ function createCircleGeoJson(lat: number, lon: number, radiusKm: number, steps =
 
 function buildSafePopupElement(props: Record<string, unknown>, locationName: string): HTMLElement {
   const root = document.createElement('div');
-  root.style.fontFamily = 'system-ui, sans-serif';
-  root.style.fontSize = '13px';
-  root.style.lineHeight = '1.4';
-  root.style.color = '#0F172A';
+  root.className = 'map-popup-body';
 
   const title = document.createElement('strong');
   const sat = typeof props.satellite === 'string' ? props.satellite : 'VIIRS';
@@ -363,10 +362,7 @@ function buildSafePopupElement(props: Record<string, unknown>, locationName: str
 
 function buildSafeStationPopupElement(props: Record<string, unknown>): HTMLElement {
   const root = document.createElement('div');
-  root.style.fontFamily = 'system-ui, sans-serif';
-  root.style.fontSize = '13px';
-  root.style.lineHeight = '1.45';
-  root.style.color = '#0F172A';
+  root.className = 'map-popup-body';
 
   const title = document.createElement('strong');
   const name = typeof props.name === 'string' ? props.name : 'Estación';
@@ -415,10 +411,7 @@ function buildSafeStationPopupElement(props: Record<string, unknown>): HTMLEleme
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   link.textContent = 'Ver parte oficial en INA SIyAH';
-  link.style.display = 'inline-block';
-  link.style.marginTop = '4px';
-  link.style.fontWeight = '600';
-  link.style.color = '#0369A1';
+  link.className = 'map-popup-link';
   root.appendChild(link);
 
   return root;
@@ -441,6 +434,9 @@ export default function MapView({
   const popupRef = useRef<MapLibrePopup | null>(null);
   const tableCaptionId = useId();
   const stationsTableCaptionId = useId();
+  const stationsTableId = useId();
+  const isCompactViewport = useCompactViewport();
+  const [corridorExpanded, setCorridorExpanded] = useState(false);
 
   const [showHotspots, setShowHotspots] = useState(true);
   const [showStations, setShowStations] = useState(true);
@@ -451,6 +447,14 @@ export default function MapView({
   const [mapFailed, setMapFailed] = useState(false);
 
   const corridorStations = useMemo(() => flood?.corridorStations ?? [], [flood?.corridorStations]);
+  const canCollapseCorridor = isCompactViewport && corridorStations.length > COMPACT_CORRIDOR_LIMIT;
+  const visibleCorridorStations = useMemo(
+    () =>
+      canCollapseCorridor && !corridorExpanded
+        ? selectCompactCorridorStations(corridorStations)
+        : corridorStations,
+    [canCollapseCorridor, corridorExpanded, corridorStations],
+  );
 
   const stationsGeoJson = useMemo(
     () => ({
@@ -1183,68 +1187,90 @@ export default function MapView({
             )}
 
             {corridorStations.length > 0 && (
-              <div
-                // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Contenedor de tabla desplazable por teclado (WCAG 2.1.1)
-                tabIndex={0}
-                role="region"
-                aria-labelledby={stationsTableCaptionId}
-                className="table-wrapper table-wrapper-corridor"
-              >
-                <table className="data-table stations-table tabular-nums">
-                  <caption id={stationsTableCaptionId}>
-                    Estaciones hidrométricas INA SIyAH / PNA ({corridorStations.length} puertos del
-                    Paraná y Delta)
-                  </caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Puerto</th>
-                      <th scope="col">Altura</th>
-                      <th scope="col">Var. 24 h</th>
-                      <th scope="col">Alerta / Evac.</th>
-                      <th scope="col">Estado</th>
-                      <th scope="col">Lectura (UTC-3)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {corridorStations.map((st) => (
-                      <tr
-                        key={st.stationId}
-                        className={st.role === 'primary' ? 'station-row-primary' : ''}
-                      >
-                        <th scope="row">
-                          {st.name}
-                          {st.role === 'primary' && (
-                            <span className="station-local-pill">Local</span>
-                          )}
-                        </th>
-                        <td>
-                          <strong>{formatHeightM(st.heightM)}</strong>
-                        </td>
-                        <td>
-                          {formatSignedDeltaM(st.delta24hM)} ({STATION_TREND_LABELS_ES[st.trend]})
-                        </td>
-                        <td>
-                          {formatHeightM(st.alertLevelM)} / {formatHeightM(st.evacuationLevelM)}
-                        </td>
-                        <td>
-                          <RiskBadge
-                            level={
-                              st.officialStatus === 'evacuation'
-                                ? 'very_high'
-                                : st.officialStatus === 'alert'
-                                  ? 'high'
-                                  : st.officialStatus === 'low_water'
-                                    ? 'moderate'
-                                    : 'low'
-                            }
-                            labelOverride={STATION_STATUS_LABELS_ES[st.officialStatus]}
-                          />
-                        </td>
-                        <td>{formatDateTimeAr(st.observedAt)}</td>
+              <div className="corridor-table-section">
+                <div
+                  // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Contenedor de tabla desplazable por teclado (WCAG 2.1.1)
+                  tabIndex={0}
+                  role="region"
+                  aria-labelledby={stationsTableCaptionId}
+                  className="table-wrapper table-wrapper-corridor"
+                >
+                  <table id={stationsTableId} className="data-table stations-table tabular-nums">
+                    <caption id={stationsTableCaptionId}>
+                      Estaciones hidrométricas INA SIyAH / PNA ({corridorStations.length} puertos
+                      del Paraná y Delta)
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Puerto</th>
+                        <th scope="col">Altura</th>
+                        <th scope="col">Var. 24 h</th>
+                        <th scope="col">Alerta / Evac.</th>
+                        <th scope="col">Estado</th>
+                        <th scope="col">Lectura (UTC-3)</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {visibleCorridorStations.map((st) => (
+                        <tr
+                          key={st.stationId}
+                          className={st.role === 'primary' ? 'station-row-primary' : ''}
+                        >
+                          <th scope="row">
+                            {st.name}
+                            {st.role === 'primary' && (
+                              <span className="station-local-pill">Local</span>
+                            )}
+                          </th>
+                          <td>
+                            <strong>{formatHeightM(st.heightM)}</strong>
+                          </td>
+                          <td>
+                            {formatSignedDeltaM(st.delta24hM)} ({STATION_TREND_LABELS_ES[st.trend]})
+                          </td>
+                          <td>
+                            {formatHeightM(st.alertLevelM)} / {formatHeightM(st.evacuationLevelM)}
+                          </td>
+                          <td>
+                            <RiskBadge
+                              level={
+                                st.officialStatus === 'evacuation'
+                                  ? 'very_high'
+                                  : st.officialStatus === 'alert'
+                                    ? 'high'
+                                    : st.officialStatus === 'low_water'
+                                      ? 'moderate'
+                                      : 'low'
+                              }
+                              labelOverride={STATION_STATUS_LABELS_ES[st.officialStatus]}
+                            />
+                          </td>
+                          <td>{formatDateTimeAr(st.observedAt, undefined, undefined, false)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {canCollapseCorridor && (
+                  <div className="corridor-toggle-wrap">
+                    <span className="meta-text">
+                      {corridorExpanded
+                        ? `Mostrando las ${corridorStations.length} estaciones del corredor.`
+                        : `Mostrando ${visibleCorridorStations.length} estaciones prioritarias de ${corridorStations.length}.`}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary corridor-toggle-btn"
+                      aria-expanded={corridorExpanded}
+                      aria-controls={stationsTableId}
+                      onClick={() => setCorridorExpanded((prev) => !prev)}
+                    >
+                      {corridorExpanded
+                        ? 'Mostrar solo estaciones principales'
+                        : `Ver las ${corridorStations.length} estaciones del corredor`}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1304,7 +1330,7 @@ export default function MapView({
                           {spot.frpMw !== null ? `${formatNumberEsAr(spot.frpMw, 1)} MW` : '—'}
                         </td>
                         <td>{spot.satellite}</td>
-                        <td>{formatDateTimeAr(spot.acquiredAt)}</td>
+                        <td>{formatDateTimeAr(spot.acquiredAt, undefined, undefined, false)}</td>
                       </tr>
                     ))}
                   </tbody>

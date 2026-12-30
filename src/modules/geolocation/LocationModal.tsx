@@ -134,6 +134,19 @@ export function LocationModal({
           isFavorite: isFavorite(loc.id),
         }));
 
+  const activeOptionId =
+    activeIndex >= 0 && displayedResults[activeIndex]
+      ? `${listboxId}-opt-${displayedResults[activeIndex].id}`
+      : undefined;
+
+  useEffect(() => {
+    if (!activeOptionId) return;
+    const el = document.getElementById(activeOptionId);
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeOptionId]);
+
   const handleSelect = (loc: LocationItem) => {
     const rounded = roundCoordsForCache(loc.latitude, loc.longitude);
     onSelectLocation({
@@ -141,6 +154,7 @@ export function LocationModal({
       isInPba: isInsidePbaBbox(rounded.latitude, rounded.longitude),
     });
     setQuery('');
+    setActiveIndex(-1);
     onClose();
   };
 
@@ -182,9 +196,9 @@ export function LocationModal({
     >
       <div className="dialog-inner">
         <div className="dialog-header">
-          <h1 id={titleId} style={{ fontSize: '1.25rem' }}>
+          <h2 id={titleId} style={{ fontSize: '1.25rem' }}>
             Cambiar ubicación
-          </h1>
+          </h2>
           <button
             type="button"
             className="icon-btn"
@@ -208,12 +222,18 @@ export function LocationModal({
               ref={inputRef}
               id={inputId}
               type="search"
+              role="combobox"
               className="search-input"
+              aria-expanded={displayedResults.length > 0}
               aria-controls={listboxId}
               aria-autocomplete="list"
+              aria-activedescendant={activeOptionId}
               placeholder="Ej.: Zárate, Pergamino, La Plata, Bahía Blanca..."
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setActiveIndex(-1);
+              }}
               onKeyDown={handleKeyDown}
             />
           </div>
@@ -251,11 +271,11 @@ export function LocationModal({
         </div>
 
         <section aria-label="Mis localidades favoritas">
-          <h2
+          <h3
             style={{ fontSize: '0.875rem', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}
           >
             Mis favoritos ({favorites.length}/{MAX_FAVORITE_LOCATIONS})
-          </h2>
+          </h3>
           <div className="favorites-chips">
             {favorites.map((fav) => (
               <button
@@ -277,13 +297,13 @@ export function LocationModal({
             style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}
           >
             <Search size={15} aria-hidden="true" />
-            <h2 style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+            <h3 style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
               {query.trim().length >= 2
                 ? searching
                   ? 'Buscando localidades...'
                   : `Resultados (${displayedResults.length})`
                 : 'Localidades frecuentes de PBA'}
-            </h2>
+            </h3>
           </div>
 
           {searchError && (
@@ -295,15 +315,28 @@ export function LocationModal({
           {displayedResults.length === 0 && !searching ? (
             <p className="meta-text">No encontramos localidades coincidentes en Argentina.</p>
           ) : (
-            <ul id={listboxId} className="location-results-list">
-              {displayedResults.map((loc) => {
+            <ul
+              id={listboxId}
+              role="listbox"
+              aria-label="Localidades sugeridas"
+              className="location-results-list"
+            >
+              {displayedResults.map((loc, idx) => {
                 const fav = isFavorite(loc.id);
+                const isActive = idx === activeIndex;
                 return (
-                  <li key={loc.id} id={`loc-opt-${loc.id}`} className="location-result-row">
+                  <li
+                    key={loc.id}
+                    id={`${listboxId}-opt-${loc.id}`}
+                    role="option"
+                    aria-selected={isActive}
+                    className={`location-result-row ${isActive ? 'location-result-active' : ''}`}
+                  >
                     <button
                       type="button"
                       className="location-select-btn"
                       onClick={() => handleSelect(loc)}
+                      onMouseEnter={() => setActiveIndex(idx)}
                     >
                       <span style={{ display: 'block', fontWeight: 600 }}>
                         {loc.name}

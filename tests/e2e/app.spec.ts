@@ -541,7 +541,7 @@ test('Flujo principal completo: San Pedro, riesgos, mapa, favoritos, tema oscuro
 
   // 3. Buscar otra localidad de PBA (Zárate), guardarla en favoritos y seleccionar
   await page.getByRole('button', { name: /Cambiar ubicación/ }).click();
-  const searchBox = page.getByRole('searchbox');
+  const searchBox = page.getByRole('combobox');
   await searchBox.fill('Zárate');
   await expect(page.getByRole('button', { name: 'Guardar Zárate en favoritos' })).toBeVisible();
   await page.getByRole('button', { name: 'Guardar Zárate en favoritos' }).click();
@@ -604,7 +604,7 @@ test('Casos borde: zona fuera de PBA con retorno a San Pedro y GPS denegado sin 
 
   // Buscar y elegir Córdoba (fuera de PBA) -> banner fuera de PBA + botón "Volver a San Pedro"
   await page.getByRole('button', { name: /Cambiar ubicación/ }).click();
-  await page.getByRole('searchbox').fill('Córdoba');
+  await page.getByRole('combobox').fill('Córdoba');
   await page.getByRole('button', { name: /Córdoba.*Fuera de PBA/ }).click();
   await expect(page.getByText(/Ubicación fuera de la Provincia de Buenos Aires/)).toBeVisible();
 

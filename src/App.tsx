@@ -79,6 +79,18 @@ export function App() {
   );
 
   const mainHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const hasInteractedTabRef = useRef(false);
+
+  const handleSelectTab = useCallback((tab: ActiveTab) => {
+    hasInteractedTabRef.current = true;
+    setActiveTab(tab);
+  }, []);
+
+  // Mover foco programático al <h1> principal en cambios de pestaña iniciados por el usuario (WCAG 2.4.3)
+  useEffect(() => {
+    if (!hasInteractedTabRef.current) return;
+    mainHeadingRef.current?.focus();
+  }, [activeTab]);
 
   // Escuchar cambios dinámicos del esquema de color del SO (Modern Web Guidance)
   useEffect(() => {
@@ -259,7 +271,7 @@ export function App() {
                   type="button"
                   className="nav-tab"
                   aria-current={activeTab === 'home' ? 'page' : undefined}
-                  onClick={() => setActiveTab('home')}
+                  onClick={() => handleSelectTab('home')}
                 >
                   <CloudSun size={18} aria-hidden="true" />
                   <span>{MESSAGES_ES_AR.nav.home}</span>
@@ -270,7 +282,7 @@ export function App() {
                   type="button"
                   className="nav-tab"
                   aria-current={activeTab === 'risks' ? 'page' : undefined}
-                  onClick={() => setActiveTab('risks')}
+                  onClick={() => handleSelectTab('risks')}
                 >
                   <AlertTriangle size={18} aria-hidden="true" />
                   <span>
@@ -284,7 +296,7 @@ export function App() {
                   type="button"
                   className="nav-tab"
                   aria-current={activeTab === 'map' ? 'page' : undefined}
-                  onClick={() => setActiveTab('map')}
+                  onClick={() => handleSelectTab('map')}
                 >
                   <MapIcon size={18} aria-hidden="true" />
                   <span>{MESSAGES_ES_AR.nav.map}</span>
@@ -295,7 +307,7 @@ export function App() {
                   type="button"
                   className="nav-tab"
                   aria-current={activeTab === 'settings' ? 'page' : undefined}
-                  onClick={() => setActiveTab('settings')}
+                  onClick={() => handleSelectTab('settings')}
                 >
                   <Settings size={18} aria-hidden="true" />
                   <span>{MESSAGES_ES_AR.nav.settings}</span>
@@ -382,7 +394,7 @@ export function App() {
               isOfflineCache={weatherState.isShowingCachedOffline}
               cachedSavedAt={weatherState.cachedSavedAt}
               onRetryWeather={() => weatherState.retryDomain('weather')}
-              onOpenSmokeDetail={() => setActiveTab('risks')}
+              onOpenSmokeDetail={() => handleSelectTab('risks')}
             />
 
             <div className="grid-2">
@@ -390,14 +402,14 @@ export function App() {
                 flood={weatherState.flood}
                 loading={weatherState.loading}
                 error={weatherState.errors.flood}
-                onOpenDetail={() => setActiveTab('risks')}
+                onOpenDetail={() => handleSelectTab('risks')}
                 onRetry={() => weatherState.retryDomain('flood')}
               />
               <WildfireCard
                 wildfire={weatherState.wildfire}
                 loading={weatherState.loading}
                 error={weatherState.errors.wildfire}
-                onOpenDetail={() => setActiveTab('risks')}
+                onOpenDetail={() => handleSelectTab('risks')}
                 onRetry={() => weatherState.retryDomain('wildfire')}
               />
             </div>
@@ -435,7 +447,7 @@ export function App() {
                 isOfflineCache={weatherState.isShowingCachedOffline}
                 cachedSavedAt={weatherState.cachedSavedAt}
                 onRetryDomain={weatherState.retryDomain}
-                onOpenMap={() => setActiveTab('map')}
+                onOpenMap={() => handleSelectTab('map')}
               />
             </Suspense>
           </ErrorBoundary>

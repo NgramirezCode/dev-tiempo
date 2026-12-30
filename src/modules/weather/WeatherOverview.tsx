@@ -200,7 +200,6 @@ export function WeatherOverview({
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  style={{ minHeight: '34px', padding: '0.2rem 0.65rem', fontSize: '0.8125rem' }}
                   aria-expanded={showFull48h}
                   onClick={() => setShowFull48h((v) => !v)}
                 >

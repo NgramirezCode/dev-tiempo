@@ -221,12 +221,7 @@ export function SettingsView({
                 href={item.sourceUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  fontSize: '0.8125rem',
-                }}
+                className="source-license-link"
               >
                 <span>{item.license}</span>
                 <ExternalLink size={13} aria-hidden="true" />
@@ -245,12 +240,7 @@ export function SettingsView({
               href="https://www.openstreetmap.org/copyright"
               target="_blank"
               rel="noopener noreferrer"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                fontSize: '0.8125rem',
-              }}
+              className="source-license-link"
             >
               <span>ODbL</span>
               <ExternalLink size={13} aria-hidden="true" />
@@ -268,12 +258,7 @@ export function SettingsView({
               href={OFFICIAL_URLS.pnaAlturas}
               target="_blank"
               rel="noopener noreferrer"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                fontSize: '0.8125rem',
-              }}
+              className="source-license-link"
             >
               <span>Ver PNA</span>
               <ExternalLink size={13} aria-hidden="true" />
@@ -290,12 +275,7 @@ export function SettingsView({
               href={OFFICIAL_URLS.smnAlerts}
               target="_blank"
               rel="noopener noreferrer"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                fontSize: '0.8125rem',
-              }}
+              className="source-license-link"
             >
               <span>Ir al SAT</span>
               <ExternalLink size={13} aria-hidden="true" />
@@ -334,9 +314,9 @@ export function SettingsView({
 
       <dialog ref={confirmDialogRef} className="app-dialog" aria-labelledby={confirmTitleId}>
         <div className="dialog-inner">
-          <h1 id={confirmTitleId} style={{ fontSize: '1.125rem' }}>
+          <h2 id={confirmTitleId} style={{ fontSize: '1.125rem' }}>
             ¿Borrar datos guardados en este dispositivo?
-          </h1>
+          </h2>
           <p className="meta-text">
             Se eliminarán tus preferencias, localidades favoritas y la caché offline almacenada en
             este navegador. La aplicación volverá a iniciar en San Pedro.

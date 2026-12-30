@@ -30,6 +30,7 @@
   --surface: #ffffff;
   --surface-subtle: #f1f5f9;
   --border: #cbd5e1;
+  --border-strong: #64748b;
   --border-subtle: #e2e8f0;
   --text-primary: #0f172a;
   --text-secondary: #475569;
@@ -42,7 +43,7 @@
   /* Semáforo de riesgo (contraste AAA/AA+ verificado en docs/06) */
   --risk-low-bg: #ecfdf5;
   --risk-low-fg: #065f46;
-  --risk-low-border: #10b981;
+  --risk-low-border: #059669;
 
   --risk-moderate-bg: #fffbeb;
   --risk-moderate-fg: #92400e;
@@ -80,6 +81,7 @@
     --surface: #111827;
     --surface-subtle: #1e293b;
     --border: #334155;
+    --border-strong: #7c8fa6;
     --border-subtle: #1f2937;
     --text-primary: #f1f5f9;
     --text-secondary: #cbd5e1;
@@ -130,6 +132,7 @@
   --surface: #111827;
   --surface-subtle: #1e293b;
   --border: #334155;
+  --border-strong: #7c8fa6;
   --border-subtle: #1f2937;
   --text-primary: #f1f5f9;
   --text-secondary: #cbd5e1;

@@ -25,7 +25,6 @@ export function AlertsPanel({ alerts, compact = false }: AlertsPanelProps) {
           target="_blank"
           rel="noopener noreferrer"
           className="btn btn-secondary"
-          style={{ minHeight: '38px', padding: '0.25rem 0.75rem' }}
         >
           <span>{MESSAGES_ES_AR.alerts.smnCta}</span>
           <ExternalLink size={14} aria-hidden="true" />

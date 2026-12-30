@@ -47,13 +47,15 @@ export function formatDateTimeAr(
   isoTimestamp: string | null | undefined,
   timeZone: string = DEFAULT_TIMEZONE,
   tzLabel: string = DEFAULT_TIMEZONE_LABEL,
+  includeTzLabel = true,
 ): string {
   if (!isoTimestamp) return '—';
   const date = new Date(isoTimestamp);
   if (Number.isNaN(date.getTime())) return '—';
 
   const parts = getDatePartsInZone(date, timeZone);
-  return `${parts.day}/${parts.month} ${parts.hour}:${parts.minute} (${tzLabel})`;
+  const base = `${parts.day}/${parts.month} ${parts.hour}:${parts.minute}`;
+  return includeTzLabel ? `${base} (${tzLabel})` : base;
 }
 
 /**
