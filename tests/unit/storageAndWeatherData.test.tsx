@@ -20,6 +20,7 @@ import { StatusBanners } from '@/components/StatusBanners';
 import {
   applyPwaUpdate,
   dismissPwaUpdate,
+  getPwaUpdateAvailable,
   markPwaUpdateAvailable,
   resetPwaUpdateState,
   setupVitePreloadErrorHandler,
@@ -28,11 +29,15 @@ import {
 import {
   clearAllLocalData,
   DEFAULT_LOCATION,
+  loadFavorites,
   loadLastLocation,
   loadLocationCache,
+  loadPreferences,
   resetStorageMemoryCache,
+  saveFavorites,
   saveLastLocation,
   saveLocationCache,
+  savePreferences,
 } from '@/services/storage';
 import { useWeatherData } from '@/services/useWeatherData';
 import { normalizeOpenMeteoAirQuality } from '../../api/_lib/adapters/openMeteoAirQuality';
@@ -362,5 +367,137 @@ describe('Bloque A3: storage resiliente (AUD-13/14), race conditions useWeatherD
     expect(onApply).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Más tarde' }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(getPwaUpdateAvailable()).toBe(false);
+  });
+
+  it('cubre preferencias, favoritos, LRU > 10 entradas y Cache Storage en storage.ts', async () => {
+    // Defaults y saneamiento de preferencias inválidas
+    expect(loadPreferences().theme).toBe('system');
+    window.localStorage.setItem(STORAGE_KEYS.preferences, '{broken');
+    expect(loadPreferences().tempUnit).toBe('C');
+    window.localStorage.setItem(
+      STORAGE_KEYS.preferences,
+      JSON.stringify({ theme: 'invalid', tempUnit: 'K', windUnit: 'knots', activeLocationId: '' }),
+    );
+    expect(loadPreferences()).toEqual({
+      theme: 'system',
+      tempUnit: 'C',
+      windUnit: 'kmh',
+      activeLocationId: DEFAULT_LOCATION.id,
+    });
+    savePreferences({
+      theme: 'dark',
+      tempUnit: 'F',
+      windUnit: 'ms',
+      activeLocationId: 'custom-1',
+    });
+    expect(loadPreferences().theme).toBe('dark');
+
+    // Favoritos: defaults, JSON roto, preservación de San Pedro por defecto y tope máximo
+    expect(loadFavorites()).toHaveLength(1);
+    window.localStorage.setItem(STORAGE_KEYS.favorites, '{bad');
+    expect(loadFavorites()[0]?.id).toBe(DEFAULT_LOCATION.id);
+    const laPlata = PBA_QUICK_LOCATIONS.find((l) => l.name === 'La Plata')!;
+    saveFavorites([laPlata]);
+    const loadedFavs = loadFavorites();
+    expect(loadedFavs.some((f) => f.id === DEFAULT_LOCATION.id)).toBe(true);
+    expect(loadedFavs.some((f) => f.id === laPlata.id)).toBe(true);
+
+    // lastLocation inválido se limpia automáticamente
+    window.localStorage.setItem(STORAGE_KEYS.lastLocation, JSON.stringify({ broken: true }));
+    expect(loadLastLocation()).toBeNull();
+    window.localStorage.setItem(STORAGE_KEYS.lastLocation, '{broken');
+    expect(loadLastLocation()).toBeNull();
+
+    // Evicción LRU normal al superar MAX_CACHED_LOCATIONS (10)
+    const snap = makeSnapshots(22, -33.68, -59.67);
+    for (let i = 0; i < 12; i += 1) {
+      saveLocationCache(-33 - i * 0.2, -59 - i * 0.2, { weather: snap.weather });
+    }
+    resetStorageMemoryCache();
+    expect(loadLocationCache(-33, -59)).toBeNull();
+    expect(loadLocationCache(-35.2, -61.2)?.weather).not.toBeNull();
+
+    // Limpieza de Cache Storage `alertaclima-*` en clearAllLocalData
+    const deletedCaches: string[] = [];
+    Object.defineProperty(window, 'caches', {
+      configurable: true,
+      value: {
+        keys: async () => ['alertaclima-api-v2', 'other-cache'],
+        delete: async (name: string) => {
+          deletedCaches.push(name);
+          return true;
+        },
+      },
+    });
+    await clearAllLocalData();
+    expect(deletedCaches).toEqual(['alertaclima-api-v2']);
+  });
+
+  it('cubre modo offline con caché, retryDomain por dominio, refreshAll manual y fallback /api/weather/air-quality en useWeatherData', async () => {
+    const sp = DEFAULT_LOCATION;
+    const data = makeSnapshots(25, sp.latitude, sp.longitude);
+    const weatherNoAq = { ...data.weather, airQuality: null };
+
+    // 1. Modo offline con caché local preexistente -> hidrata sin hacer fetch
+    saveLocationCache(sp.latitude, sp.longitude, {
+      weather: data.weather,
+      airQuality: data.airQuality,
+      flood: data.flood,
+      wildfire: data.wildfire,
+    });
+    const offlineFetchSpy = vi.spyOn(globalThis, 'fetch');
+    const offlineHook = renderHook(() => useWeatherData(sp, false));
+    await waitFor(() => {
+      expect(offlineHook.result.current.isShowingCachedOffline).toBe(true);
+      expect(offlineHook.result.current.weather?.current.temperatureC).toBe(25);
+    });
+    expect(offlineFetchSpy).not.toHaveBeenCalled();
+    offlineHook.unmount();
+
+    // 2. Online: /api/weather sin airQuality embebido dispara /api/weather/air-quality; retryDomain por cada dominio y refreshAll(true)
+    resetStorageMemoryCache();
+    await clearAllLocalData();
+    const calls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes('/api/weather/air-quality')) {
+        return new Response(JSON.stringify(data.airQuality), { status: 200 });
+      }
+      if (url.includes('/api/weather')) {
+        return new Response(JSON.stringify(weatherNoAq), { status: 200 });
+      }
+      if (url.includes('/api/flood')) {
+        return new Response(JSON.stringify(data.flood), { status: 200 });
+      }
+      if (url.includes('/api/wildfire')) {
+        return new Response(JSON.stringify(data.wildfire), { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
+    const { result } = renderHook(() => useWeatherData(sp, true, 'C', 'kmh'));
+    await waitFor(() => {
+      expect(result.current.weather).not.toBeNull();
+      expect(result.current.airQuality).not.toBeNull();
+      expect(result.current.flood).not.toBeNull();
+      expect(result.current.wildfire).not.toBeNull();
+    });
+    expect(calls.some((u) => u.includes('/api/weather/air-quality'))).toBe(true);
+
+    // Probar retryDomain en los 4 dominios
+    await act(async () => {
+      result.current.retryDomain('weather');
+      result.current.retryDomain('airQuality');
+      result.current.retryDomain('flood');
+      result.current.retryDomain('wildfire');
+    });
+
+    // Probar refreshAll(true) activando cooldown manual
+    act(() => {
+      result.current.refreshAll(true);
+    });
+    expect(result.current.cooldownActive).toBe(true);
   });
 });

@@ -42,6 +42,7 @@ jobs:
             echo "ERROR: Prohibido usar tile.openstreetmap.org (ADR-003)"
             exit 1
           fi
+          npm audit --omit=dev --audit-level=high
 
       - name: Lint (ESLint)
         run: npm run lint
