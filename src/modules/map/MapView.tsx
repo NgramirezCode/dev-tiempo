@@ -432,6 +432,8 @@ export default function MapView({
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const popupRef = useRef<MapLibrePopup | null>(null);
+  const locationNameRef = useRef<string>(location.name);
+  const prevLocationIdRef = useRef<string>(location.id);
   const tableCaptionId = useId();
   const stationsTableCaptionId = useId();
   const stationsTableId = useId();
@@ -539,6 +541,29 @@ export default function MapView({
     }),
     [location.latitude, location.longitude, location.name, flood?.level],
   );
+
+  // Mantener nombre actualizado de la localidad para los closures de popups MapLibre (AUD-28)
+  useEffect(() => {
+    locationNameRef.current = location.name;
+  }, [location.name]);
+
+  // Auto-recentrar el mapa y cerrar popups previos al cambiar de localidad (AUD-28)
+  useEffect(() => {
+    if (prevLocationIdRef.current === location.id) return;
+    prevLocationIdRef.current = location.id;
+    popupRef.current?.remove();
+    const map = mapRef.current;
+    if (!map) return;
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      map.jumpTo({ center: [location.longitude, location.latitude], zoom: 9.2 });
+    } else {
+      map.flyTo({ center: [location.longitude, location.latitude], zoom: 9.2 });
+    }
+  }, [location.id, location.latitude, location.longitude]);
 
   const effectiveTableMode = viewMode === 'table' || mapFailed || !isOnline;
   const styleUrl = resolvedTheme === 'dark' ? MAP_STYLE_DARK : MAP_STYLE_LIGHT;
@@ -690,7 +715,7 @@ export default function MapView({
               .setDOMContent(
                 buildSafePopupElement(
                   (feature.properties ?? {}) as Record<string, unknown>,
-                  location.name,
+                  locationNameRef.current,
                 ),
               )
               .addTo(map);
@@ -778,7 +803,7 @@ export default function MapView({
             if (!feature || feature.geometry.type !== 'Point') return;
             const coords = feature.geometry.coordinates as [number, number];
             const props = (feature.properties ?? {}) as Record<string, unknown>;
-            const locName = typeof props.name === 'string' ? props.name : location.name;
+            const locName = typeof props.name === 'string' ? props.name : locationNameRef.current;
             const lvl = typeof props.floodLevel === 'string' ? props.floodLevel : 'low';
             popupRef.current?.remove();
             popupRef.current = new PopupCtor({ closeButton: true, maxWidth: '260px' })

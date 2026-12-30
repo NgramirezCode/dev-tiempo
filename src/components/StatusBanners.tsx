@@ -22,6 +22,9 @@ interface StatusBannersProps {
   weather: WeatherSnapshot | null;
   errors: DomainErrors;
   gpsNotice: string | null;
+  pwaUpdateAvailable?: boolean;
+  onApplyPwaUpdate?: () => void;
+  onDismissPwaUpdate?: () => void;
   onDismissGpsNotice: () => void;
   onBackToSanPedro: () => void;
   onOpenLocationSearch: () => void;
@@ -40,6 +43,9 @@ export function StatusBanners({
   weather,
   errors,
   gpsNotice,
+  pwaUpdateAvailable = false,
+  onApplyPwaUpdate,
+  onDismissPwaUpdate,
   onDismissGpsNotice,
   onBackToSanPedro,
   onOpenLocationSearch,
@@ -65,13 +71,35 @@ export function StatusBanners({
     location.isInPba &&
     !isFallbackWeather &&
     !rateLimitErr &&
-    !gpsNotice
+    !gpsNotice &&
+    !pwaUpdateAvailable
   ) {
     return null;
   }
 
   return (
     <div className="banners-stack">
+      {/* Aviso controlado de nueva versión PWA disponible (AUD-34) */}
+      {pwaUpdateAvailable && (
+        <div className="banner banner-info" role="status">
+          <div className="banner-content">
+            <RefreshCw size={18} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
+            <span>{MESSAGES_ES_AR.banners.pwaUpdateAvailable}</span>
+          </div>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            {onApplyPwaUpdate && (
+              <button type="button" className="btn btn-primary" onClick={onApplyPwaUpdate}>
+                {MESSAGES_ES_AR.banners.pwaUpdateNow}
+              </button>
+            )}
+            {onDismissPwaUpdate && (
+              <button type="button" className="btn btn-secondary" onClick={onDismissPwaUpdate}>
+                {MESSAGES_ES_AR.banners.pwaUpdateLater}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       {/* Caso borde 1: Modo offline o fallo de transporte sin respuesta HTTP */}
       {showOffline && (
         <div className="banner banner-danger" role="alert">

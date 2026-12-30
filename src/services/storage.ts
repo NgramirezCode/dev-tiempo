@@ -7,6 +7,12 @@ import {
 import { buildLocationCacheKey } from '@shared/risk/geo';
 import type { LocationItem } from '@shared/schemas/location';
 import type { LocationCacheEntry, UserPreferences } from '@shared/schemas/preferences';
+import {
+  isAirQualitySnapshot,
+  isFloodRiskSnapshot,
+  isWeatherSnapshot,
+  isWildfireSnapshot,
+} from './apiClient';
 
 const DEFAULT_PREFERENCES: UserPreferences = {
   theme: 'system',
@@ -17,8 +23,15 @@ const DEFAULT_PREFERENCES: UserPreferences = {
 
 export const DEFAULT_LOCATION: LocationItem = { ...DEFAULT_LOCATION_DATA };
 
+const STORAGE_NAMESPACE_PREFIX = 'alertaclima:';
+
 // Caché L1 en memoria para evitar lecturas/parseos redundantes de localStorage en el main thread
 const memoryLocationCache = new Map<string, LocationCacheEntry>();
+
+/** Reinicia la caché L1 en RAM (exclusivo para pruebas unitarias determinísticas). */
+export function resetStorageMemoryCache(): void {
+  memoryLocationCache.clear();
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -57,14 +70,39 @@ function isValidLocationItem(value: unknown): value is LocationItem {
   );
 }
 
-function isValidLocationCacheEntry(value: unknown): value is LocationCacheEntry {
-  if (!isRecord(value)) return false;
-  return (
-    typeof value.cacheKey === 'string' &&
-    value.cacheKey.length > 0 &&
-    typeof value.savedAt === 'string' &&
-    value.savedAt.length > 0
-  );
+/**
+ * Valida y sanea estructuralmente una entrada cacheada de `localStorage`,
+ * descartando cualquier dominio corrupto o incompatible con el contrato vigente.
+ */
+function sanitizeLocationCacheEntry(value: unknown): LocationCacheEntry | null {
+  if (!isRecord(value)) return null;
+  if (
+    typeof value.cacheKey !== 'string' ||
+    value.cacheKey.length === 0 ||
+    typeof value.savedAt !== 'string' ||
+    value.savedAt.length === 0 ||
+    Number.isNaN(Date.parse(value.savedAt))
+  ) {
+    return null;
+  }
+
+  const weather = isWeatherSnapshot(value.weather) ? value.weather : null;
+  const airQuality = isAirQualitySnapshot(value.airQuality) ? value.airQuality : null;
+  const flood = isFloodRiskSnapshot(value.flood) ? value.flood : null;
+  const wildfire = isWildfireSnapshot(value.wildfire) ? value.wildfire : null;
+
+  if (!weather && !airQuality && !flood && !wildfire) {
+    return null;
+  }
+
+  return {
+    cacheKey: value.cacheKey,
+    savedAt: value.savedAt,
+    weather,
+    airQuality,
+    flood,
+    wildfire,
+  };
 }
 
 function safeGetStorage(key: string): string | null {
@@ -75,19 +113,69 @@ function safeGetStorage(key: string): string | null {
   }
 }
 
-function safeSetStorage(key: string, value: string): void {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // Almacenamiento lleno o restringido (modo privado); degradación silenciosa
-  }
-}
-
 function safeRemoveStorage(key: string): void {
   try {
     window.localStorage.removeItem(key);
   } catch {
     // Sin acción
+  }
+}
+
+function loadCacheIndex(): string[] {
+  const raw = safeGetStorage(STORAGE_KEYS.cacheIndex);
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === 'string' && item.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+function saveCacheIndexRaw(keys: string[]): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.cacheIndex, JSON.stringify(keys));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Escribe en `localStorage` con evicción LRU progresiva ante `QuotaExceededError`,
+ * liberando snapshots antiguos antes de desistir.
+ */
+function safeSetStorage(key: string, value: string, protectCacheKey?: string): boolean {
+  try {
+    window.localStorage.setItem(key, value);
+    return true;
+  } catch {
+    // Intentar liberar espacio evictando entradas LRU más antiguas del índice
+    const index = loadCacheIndex();
+    let evictedAny = false;
+    while (index.length > 0) {
+      const oldest = index.pop();
+      if (!oldest) break;
+      if (oldest === protectCacheKey) {
+        continue;
+      }
+      evictedAny = true;
+      memoryLocationCache.delete(oldest);
+      safeRemoveStorage(`${STORAGE_KEYS.cachePrefix}${oldest}`);
+      try {
+        window.localStorage.setItem(key, value);
+        saveCacheIndexRaw(index);
+        return true;
+      } catch {
+        // Continuar evictando entradas más antiguas
+      }
+    }
+
+    if (evictedAny) {
+      saveCacheIndexRaw(index);
+    }
+    return false;
   }
 }
 
@@ -136,20 +224,24 @@ export function saveFavorites(favorites: LocationItem[]): void {
   safeSetStorage(STORAGE_KEYS.favorites, JSON.stringify(clamped));
 }
 
-function loadCacheIndex(): string[] {
-  const raw = safeGetStorage(STORAGE_KEYS.cacheIndex);
-  if (!raw) return [];
+export function loadLastLocation(): LocationItem | null {
+  const raw = safeGetStorage(STORAGE_KEYS.lastLocation);
+  if (!raw) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is string => typeof item === 'string');
+    if (!isValidLocationItem(parsed)) {
+      safeRemoveStorage(STORAGE_KEYS.lastLocation);
+      return null;
+    }
+    return parsed;
   } catch {
-    return [];
+    safeRemoveStorage(STORAGE_KEYS.lastLocation);
+    return null;
   }
 }
 
-function saveCacheIndex(keys: string[]): void {
-  safeSetStorage(STORAGE_KEYS.cacheIndex, JSON.stringify(keys));
+export function saveLastLocation(location: LocationItem): void {
+  safeSetStorage(STORAGE_KEYS.lastLocation, JSON.stringify(location));
 }
 
 export function loadLocationCache(latitude: number, longitude: number): LocationCacheEntry | null {
@@ -157,14 +249,20 @@ export function loadLocationCache(latitude: number, longitude: number): Location
   const inMem = memoryLocationCache.get(cacheKey);
   if (inMem) return inMem;
 
-  const raw = safeGetStorage(`${STORAGE_KEYS.cachePrefix}${cacheKey}`);
+  const storageKey = `${STORAGE_KEYS.cachePrefix}${cacheKey}`;
+  const raw = safeGetStorage(storageKey);
   if (!raw) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!isValidLocationCacheEntry(parsed)) return null;
-    memoryLocationCache.set(cacheKey, parsed);
-    return parsed;
+    const sanitized = sanitizeLocationCacheEntry(parsed);
+    if (!sanitized) {
+      safeRemoveStorage(storageKey);
+      return null;
+    }
+    memoryLocationCache.set(cacheKey, sanitized);
+    return sanitized;
   } catch {
+    safeRemoveStorage(storageKey);
     return null;
   }
 }
@@ -186,26 +284,33 @@ export function saveLocationCache(
     wildfire: partial.wildfire !== undefined ? partial.wildfire : (existing?.wildfire ?? null),
   };
 
+  const persisted = safeSetStorage(
+    `${STORAGE_KEYS.cachePrefix}${cacheKey}`,
+    JSON.stringify(next),
+    cacheKey,
+  );
   memoryLocationCache.set(cacheKey, next);
-  safeSetStorage(`${STORAGE_KEYS.cachePrefix}${cacheKey}`, JSON.stringify(next));
 
-  // Política LRU: máximo 10 ubicaciones guardadas en caché local
-  const index = loadCacheIndex().filter((k) => k !== cacheKey);
-  index.unshift(cacheKey);
-  while (index.length > MAX_CACHED_LOCATIONS) {
-    const evicted = index.pop();
-    if (evicted) {
-      memoryLocationCache.delete(evicted);
-      safeRemoveStorage(`${STORAGE_KEYS.cachePrefix}${evicted}`);
+  if (persisted) {
+    // Política LRU: máximo 10 ubicaciones guardadas en caché local
+    const index = loadCacheIndex().filter((k) => k !== cacheKey);
+    index.unshift(cacheKey);
+    while (index.length > MAX_CACHED_LOCATIONS) {
+      const evicted = index.pop();
+      if (evicted) {
+        memoryLocationCache.delete(evicted);
+        safeRemoveStorage(`${STORAGE_KEYS.cachePrefix}${evicted}`);
+      }
     }
+    saveCacheIndexRaw(index);
   }
-  saveCacheIndex(index);
 
   return next;
 }
 
 /**
- * Derecho de supresión instantáneo (Ley 25.326): elimina preferencias, favoritos y caché offline.
+ * Derecho de supresión instantáneo (Ley 25.326): elimina preferencias, favoritos, última ubicación
+ * y cualquier clave `alertaclima:*` (incluyendo huérfanas fuera de índice) + Cache Storage.
  */
 export async function clearAllLocalData(): Promise<void> {
   memoryLocationCache.clear();
@@ -216,6 +321,23 @@ export async function clearAllLocalData(): Promise<void> {
   safeRemoveStorage(STORAGE_KEYS.cacheIndex);
   safeRemoveStorage(STORAGE_KEYS.preferences);
   safeRemoveStorage(STORAGE_KEYS.favorites);
+  safeRemoveStorage(STORAGE_KEYS.lastLocation);
+
+  // Barrido completo por prefijo `alertaclima:` para eliminar claves huérfanas si el índice se corrompió
+  try {
+    const keysToDelete: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith(STORAGE_NAMESPACE_PREFIX)) {
+        keysToDelete.push(k);
+      }
+    }
+    for (const k of keysToDelete) {
+      window.localStorage.removeItem(k);
+    }
+  } catch {
+    // Sin acción si localStorage no permite iteración
+  }
 
   if (typeof window !== 'undefined' && 'caches' in window) {
     try {

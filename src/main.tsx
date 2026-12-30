@@ -2,12 +2,20 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import { App } from './App';
+import { markPwaUpdateAvailable, setupVitePreloadErrorHandler } from './services/pwaUpdates';
 import './styles/tokens.css';
 import './styles/global.css';
 
-// Registrar Service Worker PWA tras el evento load para no competir con la hidratación inicial (Workbox best practice)
+// Recuperación limpia ante chunks diferidos obsoletos tras un despliegue (AUD-34)
+setupVitePreloadErrorHandler();
+
+// Registrar Service Worker en modo controlado (`prompt`) para avisar de nueva versión sin romper chunks abiertos
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  registerSW();
+  const updateSW = registerSW({
+    onNeedRefresh() {
+      markPwaUpdateAvailable(updateSW);
+    },
+  });
 }
 
 const rootEl = document.getElementById('root');

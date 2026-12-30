@@ -49,6 +49,7 @@ export const MANUAL_REFRESH_COOLDOWN_MS = 5000;
 export const STORAGE_KEYS = {
   preferences: 'alertaclima:v1:preferences',
   favorites: 'alertaclima:v1:favorites',
+  lastLocation: 'alertaclima:v1:last-location',
   cacheIndex: 'alertaclima:v1:cache:index',
   cachePrefix: 'alertaclima:v1:cache:',
 } as const;

@@ -51,6 +51,7 @@ export interface WeatherDataState {
   setWildfireDays: (days: 1 | 2) => void;
   refreshAll: (manual?: boolean) => void;
   retryDomain: (domain: keyof DomainErrors) => void;
+  resetAll: () => void;
 }
 
 const EMPTY_ERRORS: DomainErrors = {
@@ -59,6 +60,13 @@ const EMPTY_ERRORS: DomainErrors = {
   flood: null,
   wildfire: null,
 };
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError')
+  );
+}
 
 function toClientError(err: unknown): ClientApiError {
   if (err instanceof ClientApiError) return err;
@@ -84,24 +92,44 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
   const [cachedSavedAt, setCachedSavedAt] = useState<string | null>(null);
   const [errors, setErrors] = useState<DomainErrors>(EMPTY_ERRORS);
   const [wildfireDays, setWildfireDays] = useState<1 | 2>(2);
+  const [resetEpoch, setResetEpoch] = useState<number>(0);
 
-  const abortRef = useRef<AbortController | null>(null);
+  const mainAbortRef = useRef<AbortController | null>(null);
+  const domainAbortRefs = useRef<Record<keyof DomainErrors, AbortController | null>>({
+    weather: null,
+    airQuality: null,
+    flood: null,
+    wildfire: null,
+  });
+  const cityEpochRef = useRef<number>(0);
+  const wildfireDaysRef = useRef<1 | 2>(2);
   const cooldownTimerRef = useRef<number | null>(null);
 
-  const fetchAllDomains = useCallback(
-    async (manual = false, daysOverride?: 1 | 2) => {
-      const days = daysOverride ?? wildfireDays;
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
+  const abortAllRequests = useCallback(() => {
+    mainAbortRef.current?.abort();
+    mainAbortRef.current = null;
+    for (const key of ['weather', 'airQuality', 'flood', 'wildfire'] as const) {
+      domainAbortRefs.current[key]?.abort();
+      domainAbortRefs.current[key] = null;
+    }
+  }, []);
 
-      // 1. Lectura inmediata de caché local para render instantáneo (evita pantalla blanca)
+  const fetchAllDomains = useCallback(
+    async (manual = false) => {
+      abortAllRequests();
+      const epoch = (cityEpochRef.current += 1);
+      const controller = new AbortController();
+      mainAbortRef.current = controller;
+      const days = wildfireDaysRef.current;
+
+      // 1. Limpieza atómica e hidratación de caché local (nunca arrastra dominios de la ciudad previa)
       const cached = loadLocationCache(location.latitude, location.longitude);
+      setErrors(EMPTY_ERRORS);
       if (cached) {
-        if (cached.weather) setWeather(cached.weather);
-        if (cached.airQuality) setAirQuality(cached.airQuality);
-        if (cached.flood) setFlood(cached.flood);
-        if (cached.wildfire) setWildfire(cached.wildfire);
+        setWeather(cached.weather ?? null);
+        setAirQuality(cached.airQuality ?? null);
+        setFlood(cached.flood ?? null);
+        setWildfire(cached.wildfire ?? null);
         setCachedSavedAt(cached.savedAt);
         setLoading(false);
       } else {
@@ -141,7 +169,7 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
         fetchWildfireSnapshot(location.latitude, location.longitude, days, controller.signal),
       ]);
 
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || cityEpochRef.current !== epoch) return;
 
       const nextErrors: DomainErrors = {
         weather: null,
@@ -164,19 +192,25 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
           nextAq = weatherRes.value.airQuality;
           setAirQuality(weatherRes.value.airQuality);
         } else {
-          // Si /api/weather no incluyó airQuality, intentar endpoint dedicado
+          // Si /api/weather no incluyó airQuality, intentar endpoint dedicado respetando abort
           try {
             const aq = await fetchAirQualitySnapshot(
               location.latitude,
               location.longitude,
               controller.signal,
             );
+            if (controller.signal.aborted || cityEpochRef.current !== epoch) return;
             nextAq = aq;
             setAirQuality(aq);
           } catch (aqErr) {
-            if (!(aqErr instanceof DOMException && aqErr.name === 'AbortError')) {
-              nextErrors.airQuality = toClientError(aqErr);
+            if (
+              controller.signal.aborted ||
+              cityEpochRef.current !== epoch ||
+              isAbortError(aqErr)
+            ) {
+              return;
             }
+            nextErrors.airQuality = toClientError(aqErr);
           }
         }
       } else {
@@ -184,6 +218,8 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
         nextErrors.weather = err;
         if (!err.isNetworkError || err.httpStatus !== 0) allFailedWithNetwork = false;
       }
+
+      if (controller.signal.aborted || cityEpochRef.current !== epoch) return;
 
       if (floodRes.status === 'fulfilled') {
         allFailedWithNetwork = false;
@@ -206,12 +242,14 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
       // Ceder el main thread antes de hidratar dominios secundarios y persistir en localStorage (Modern Web Guidance)
       if (nextFlood || nextWildfire) {
         await yieldToMain();
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || cityEpochRef.current !== epoch) return;
         startTransition(() => {
           if (nextFlood) setFlood(nextFlood);
           if (nextWildfire) setWildfire(nextWildfire);
         });
       }
+
+      if (controller.signal.aborted || cityEpochRef.current !== epoch) return;
 
       if (nextWeather || nextAq || nextFlood || nextWildfire) {
         const saved = saveLocationCache(location.latitude, location.longitude, {
@@ -235,15 +273,15 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
       setLoading(false);
       setRefreshing(false);
     },
-    [location.latitude, location.longitude, isOnline, wildfireDays],
+    [abortAllRequests, location.latitude, location.longitude, isOnline],
   );
 
   useEffect(() => {
     void fetchAllDomains(false);
     return () => {
-      abortRef.current?.abort();
+      abortAllRequests();
     };
-  }, [fetchAllDomains]);
+  }, [fetchAllDomains, abortAllRequests, resetEpoch]);
 
   useEffect(() => {
     return () => {
@@ -256,10 +294,20 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
   const retryDomain = useCallback(
     async (domain: keyof DomainErrors) => {
       if (!isOnline) return;
+      domainAbortRefs.current[domain]?.abort();
+      const controller = new AbortController();
+      domainAbortRefs.current[domain] = controller;
+      const epoch = cityEpochRef.current;
+
       setErrors((prev) => ({ ...prev, [domain]: null }));
       try {
         if (domain === 'weather') {
-          const data = await fetchWeatherSnapshot(location.latitude, location.longitude);
+          const data = await fetchWeatherSnapshot(
+            location.latitude,
+            location.longitude,
+            controller.signal,
+          );
+          if (controller.signal.aborted || cityEpochRef.current !== epoch) return;
           setWeather(data);
           if (data.airQuality) setAirQuality(data.airQuality);
           saveLocationCache(location.latitude, location.longitude, {
@@ -267,47 +315,92 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
             airQuality: data.airQuality ?? undefined,
           });
         } else if (domain === 'airQuality') {
-          const data = await fetchAirQualitySnapshot(location.latitude, location.longitude);
+          const data = await fetchAirQualitySnapshot(
+            location.latitude,
+            location.longitude,
+            controller.signal,
+          );
+          if (controller.signal.aborted || cityEpochRef.current !== epoch) return;
           setAirQuality(data);
           saveLocationCache(location.latitude, location.longitude, { airQuality: data });
         } else if (domain === 'flood') {
-          const data = await fetchFloodSnapshot(location.latitude, location.longitude);
+          const data = await fetchFloodSnapshot(
+            location.latitude,
+            location.longitude,
+            controller.signal,
+          );
+          if (controller.signal.aborted || cityEpochRef.current !== epoch) return;
           setFlood(data);
           saveLocationCache(location.latitude, location.longitude, { flood: data });
         } else if (domain === 'wildfire') {
           const data = await fetchWildfireSnapshot(
             location.latitude,
             location.longitude,
-            wildfireDays,
+            wildfireDaysRef.current,
+            controller.signal,
           );
+          if (controller.signal.aborted || cityEpochRef.current !== epoch) return;
           setWildfire(data);
           saveLocationCache(location.latitude, location.longitude, { wildfire: data });
         }
         setHasNetworkError(false);
         setIsShowingCachedOffline(false);
       } catch (err) {
+        if (controller.signal.aborted || cityEpochRef.current !== epoch || isAbortError(err)) {
+          return;
+        }
         setErrors((prev) => ({ ...prev, [domain]: toClientError(err) }));
-      }
-    },
-    [isOnline, location.latitude, location.longitude, wildfireDays],
-  );
-
-  const handleSetWildfireDays = useCallback(
-    (days: 1 | 2) => {
-      setWildfireDays(days);
-      if (isOnline) {
-        void fetchWildfireSnapshot(location.latitude, location.longitude, days)
-          .then((data) => {
-            setWildfire(data);
-            saveLocationCache(location.latitude, location.longitude, { wildfire: data });
-          })
-          .catch((err) => {
-            setErrors((prev) => ({ ...prev, wildfire: toClientError(err) }));
-          });
       }
     },
     [isOnline, location.latitude, location.longitude],
   );
+
+  // Al cambiar 24 h / 48 h, consultar exclusivamente /api/wildfire (1 sola petición, sin refetchear clima/flood)
+  const handleSetWildfireDays = useCallback(
+    (days: 1 | 2) => {
+      wildfireDaysRef.current = days;
+      setWildfireDays(days);
+      if (!isOnline) return;
+
+      domainAbortRefs.current.wildfire?.abort();
+      const controller = new AbortController();
+      domainAbortRefs.current.wildfire = controller;
+      const epoch = cityEpochRef.current;
+
+      setErrors((prev) => ({ ...prev, wildfire: null }));
+      void fetchWildfireSnapshot(location.latitude, location.longitude, days, controller.signal)
+        .then((data) => {
+          if (controller.signal.aborted || cityEpochRef.current !== epoch) return;
+          setWildfire(data);
+          saveLocationCache(location.latitude, location.longitude, { wildfire: data });
+        })
+        .catch((err) => {
+          if (controller.signal.aborted || cityEpochRef.current !== epoch || isAbortError(err)) {
+            return;
+          }
+          setErrors((prev) => ({ ...prev, wildfire: toClientError(err) }));
+        });
+    },
+    [isOnline, location.latitude, location.longitude],
+  );
+
+  // Limpieza total en RAM y recarga fresca (incluso si la ubicación activa ya era San Pedro)
+  const resetAll = useCallback(() => {
+    abortAllRequests();
+    cityEpochRef.current += 1;
+    wildfireDaysRef.current = 2;
+    setWildfireDays(2);
+    setWeather(null);
+    setAirQuality(null);
+    setFlood(null);
+    setWildfire(null);
+    setCachedSavedAt(null);
+    setErrors(EMPTY_ERRORS);
+    setHasNetworkError(false);
+    setIsShowingCachedOffline(false);
+    setLoading(true);
+    setResetEpoch((prev) => prev + 1);
+  }, [abortAllRequests]);
 
   const alerts = useMemo(
     () =>
@@ -340,5 +433,6 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
       void fetchAllDomains(manual);
     },
     retryDomain,
+    resetAll,
   };
 }

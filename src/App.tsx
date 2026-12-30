@@ -24,11 +24,19 @@ import { FloodCard } from '@/modules/flood/FloodCard';
 import { WeatherOverview } from '@/modules/weather/WeatherOverview';
 import { WildfireCard } from '@/modules/wildfire/WildfireCard';
 import {
+  applyPwaUpdate,
+  dismissPwaUpdate,
+  getPwaUpdateAvailable,
+  subscribePwaUpdate,
+} from '@/services/pwaUpdates';
+import {
   clearAllLocalData,
   DEFAULT_LOCATION,
   loadFavorites,
+  loadLastLocation,
   loadPreferences,
   saveFavorites,
+  saveLastLocation,
   savePreferences,
 } from '@/services/storage';
 import { useOnlineStatus } from '@/services/useOnlineStatus';
@@ -52,8 +60,11 @@ const TAB_TITLES: Record<ActiveTab, string> = {
 function loadInitialBootstrap() {
   const preferences = loadPreferences();
   const favorites = loadFavorites();
+  const lastLocation = loadLastLocation();
   const activeLocation =
-    favorites.find((f) => f.id === preferences.activeLocationId) ?? DEFAULT_LOCATION;
+    favorites.find((f) => f.id === preferences.activeLocationId) ??
+    (lastLocation && lastLocation.id === preferences.activeLocationId ? lastLocation : null) ??
+    DEFAULT_LOCATION;
   return { preferences, favorites, activeLocation };
 }
 
@@ -72,11 +83,14 @@ export function App() {
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [liveStatusMessage, setLiveStatusMessage] = useState<string>('');
+  const [pwaUpdateAvailable, setPwaUpdateAvailable] = useState<boolean>(getPwaUpdateAvailable);
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() =>
     typeof window !== 'undefined' && window.matchMedia
       ? window.matchMedia('(prefers-color-scheme: dark)').matches
       : false,
   );
+
+  useEffect(() => subscribePwaUpdate(setPwaUpdateAvailable), []);
 
   const mainHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const hasInteractedTabRef = useRef(false);
@@ -124,6 +138,7 @@ export function App() {
   }, [activeLocation.name, activeTab]);
 
   const weatherState = useWeatherData(activeLocation, isOnline);
+  const { resetAll: resetWeatherData } = weatherState;
 
   const updatePreferences = useCallback((partial: Partial<UserPreferences>) => {
     setPreferences((prev) => {
@@ -137,6 +152,7 @@ export function App() {
     (loc: LocationItem) => {
       setActiveLocation(loc);
       setGpsNotice(null);
+      saveLastLocation(loc);
       updatePreferences({ activeLocationId: loc.id });
       setLiveStatusMessage(`Ubicación cambiada a ${loc.name}, ${loc.admin1}.`);
     },
@@ -223,9 +239,10 @@ export function App() {
     setPreferences(freshPrefs);
     setFavorites(freshFavs);
     setActiveLocation(DEFAULT_LOCATION);
+    resetWeatherData();
     setActiveTab('home');
     setLiveStatusMessage('Datos locales borrados. Se restauró San Pedro como ubicación inicial.');
-  }, []);
+  }, [resetWeatherData]);
 
   const handleQuickToggleTheme = () => {
     const nextTheme = resolvedTheme === 'dark' ? 'light' : 'dark';
@@ -372,6 +389,9 @@ export function App() {
           weather={weatherState.weather}
           errors={weatherState.errors}
           gpsNotice={gpsNotice}
+          pwaUpdateAvailable={pwaUpdateAvailable}
+          onApplyPwaUpdate={applyPwaUpdate}
+          onDismissPwaUpdate={dismissPwaUpdate}
           onDismissGpsNotice={() => setGpsNotice(null)}
           onBackToSanPedro={() => handleSelectLocation(DEFAULT_LOCATION)}
           onOpenLocationSearch={() => {

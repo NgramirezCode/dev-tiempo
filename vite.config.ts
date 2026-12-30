@@ -216,13 +216,10 @@ export default defineConfig(({ mode }) => {
       react(),
       bffDevMiddlewarePlugin(allEnv),
       VitePWA({
-        registerType: 'autoUpdate',
-        includeAssets: [
-          'favicon.svg',
-          'icons/icon-192.png',
-          'icons/icon-512.png',
-          'icons/icon-maskable-512.png',
-        ],
+        registerType: 'prompt',
+        // Los íconos de `public/` ya quedan cubiertos por `workbox.globPatterns` sin duplicar entradas en precaché
+        includeAssets: [],
+        includeManifestIcons: false,
         manifest: {
           name: 'AlertaClima · Provincia de Buenos Aires',
           short_name: 'AlertaClima',
@@ -232,7 +229,7 @@ export default defineConfig(({ mode }) => {
           start_url: '/',
           scope: '/',
           display: 'standalone',
-          orientation: 'portrait-primary',
+          orientation: 'any',
           theme_color: '#0369A1',
           background_color: '#0B1120',
           icons: [
@@ -267,7 +264,7 @@ export default defineConfig(({ mode }) => {
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'alertaclima-api-v2',
-                networkTimeoutSeconds: 6,
+                networkTimeoutSeconds: 9,
                 fetchOptions: {
                   cache: 'no-cache',
                 },

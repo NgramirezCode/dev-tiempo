@@ -47,7 +47,7 @@ function isTypedApiError(value: unknown): value is TypedApiError {
   );
 }
 
-function isWeatherSnapshot(value: unknown): value is WeatherSnapshot {
+export function isWeatherSnapshot(value: unknown): value is WeatherSnapshot {
   if (!isRecord(value)) return false;
   return (
     isRecord(value.location) &&
@@ -61,7 +61,7 @@ function isWeatherSnapshot(value: unknown): value is WeatherSnapshot {
   );
 }
 
-function isAirQualitySnapshot(value: unknown): value is AirQualitySnapshot {
+export function isAirQualitySnapshot(value: unknown): value is AirQualitySnapshot {
   if (!isRecord(value)) return false;
   return (
     isRecord(value.location) &&
@@ -74,7 +74,7 @@ function isAirQualitySnapshot(value: unknown): value is AirQualitySnapshot {
   );
 }
 
-function isFloodRiskSnapshot(value: unknown): value is FloodRiskSnapshot {
+export function isFloodRiskSnapshot(value: unknown): value is FloodRiskSnapshot {
   if (!isRecord(value)) return false;
   return (
     isRecord(value.location) &&
@@ -90,7 +90,7 @@ function isFloodRiskSnapshot(value: unknown): value is FloodRiskSnapshot {
   );
 }
 
-function isWildfireSnapshot(value: unknown): value is WildfireSnapshot {
+export function isWildfireSnapshot(value: unknown): value is WildfireSnapshot {
   if (!isRecord(value)) return false;
   return (
     isRecord(value.location) &&

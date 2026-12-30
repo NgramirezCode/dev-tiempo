@@ -37,6 +37,10 @@ export const MESSAGES_ES_AR = {
       'No pudimos acceder a tu ubicación GPS. Mantenemos {{location}}; podés elegir cualquier localidad desde el buscador.',
     firmsMissingConfig:
       'Focos satelitales NASA FIRMS sin configurar en este servidor (FIRMS_MAP_KEY ausente). El riesgo de incendio se calcula con 30-30-30 y humo.',
+    pwaUpdateAvailable:
+      'Hay una nueva versión de AlertaClima lista para aplicar. Actualizá cuando te resulte cómodo.',
+    pwaUpdateNow: 'Actualizar ahora',
+    pwaUpdateLater: 'Más tarde',
   },
   weather: {
     currentTitle: 'Clima actual',

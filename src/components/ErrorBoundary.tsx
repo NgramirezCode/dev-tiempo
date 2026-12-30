@@ -32,13 +32,20 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           <p className="meta-text">
             El resto de AlertaClima sigue funcionando. Podés reintentar cargar esta sección.
           </p>
-          <div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
             <button
               type="button"
               className="btn btn-primary"
               onClick={() => this.setState({ hasError: false })}
             >
               Reintentar
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => window.location.reload()}
+            >
+              Recargar aplicación
             </button>
           </div>
         </section>
