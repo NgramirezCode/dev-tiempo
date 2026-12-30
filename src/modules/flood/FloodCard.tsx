@@ -98,8 +98,13 @@ export function FloodCard({ flood, loading, error, onOpenDetail, onRetry }: Floo
           </span>
           {station && station.alertLevelM !== null && (
             <span className="meta-text tabular-nums">
-              Alerta {formatHeightM(station.alertLevelM)}
-              {station.delta24hM !== null ? ` (${formatSignedDeltaM(station.delta24hM)} 24 h)` : ''}
+              {station.isStale
+                ? `Dato antiguo (> 24 h) · Alerta ${formatHeightM(station.alertLevelM)}`
+                : `Alerta ${formatHeightM(station.alertLevelM)}${
+                    station.delta24hM !== null
+                      ? ` (${formatSignedDeltaM(station.delta24hM)} 24 h)`
+                      : ''
+                  }`}
             </span>
           )}
         </div>

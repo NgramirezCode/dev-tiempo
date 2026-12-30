@@ -1,9 +1,10 @@
 import { WILDFIRE_RISK_THRESHOLDS } from '../constants/risk.js';
-import { LEGAL_DISCLAIMER_ES, WILDFIRE_LIMITATIONS_ES } from '../constants/sources.js';
+import { buildWildfireLimitationsEs, LEGAL_DISCLAIMER_ES } from '../constants/sources.js';
 import type { DataAttribution, RiskFactor, SnapshotStatus } from '../schemas/common.js';
 import type { WeatherSnapshot } from '../schemas/weather.js';
 import type { FireHotspot, WildfireConfigStatus, WildfireSnapshot } from '../schemas/wildfire.js';
 import { enrichHotspotsWithDistance } from './firmsCsv.js';
+import { isLocationNearParanaCorridor } from './floodRisk.js';
 import { clamp, classifyAirQuality, lerpClamped, scoreToRiskLevel } from './scoring.js';
 import { formatDistanceKm, formatNumberEsAr, formatPm25 } from './units.js';
 
@@ -14,6 +15,7 @@ export interface WildfireWeatherInput {
   windGustsKmh?: number | null;
   dryDaysCount?: number | null;
   last7dMm?: number | null;
+  evaluatedAt?: string | null;
 }
 
 export interface WildfireSmokeInput {
@@ -57,6 +59,12 @@ export function selectWorstCooccurrentWildfireWeather(
   const dryDaysCount = weather.precipitationSummary.daysWithoutSignificantRain;
   const last7dMm = weather.precipitationSummary.last7dMm;
 
+  const currentIsWet =
+    (weather.current.precipitationMm !== null &&
+      weather.current.precipitationMm >= cfg.rainSuppressionMm) ||
+    (weather.current.weatherCode !== null &&
+      weather.current.weatherCode >= cfg.rainSuppressionMinWmoCode);
+
   const currentCandidate: WildfireWeatherInput = {
     temperatureC: weather.current.temperatureC,
     relativeHumidityPct: weather.current.relativeHumidityPct,
@@ -64,10 +72,13 @@ export function selectWorstCooccurrentWildfireWeather(
     windGustsKmh: weather.current.windGustsKmh,
     dryDaysCount,
     last7dMm,
+    evaluatedAt: weather.current.time,
   };
 
-  let bestCandidate = currentCandidate;
-  let bestScore = computeMeteorologicalSubIndex(currentCandidate).subIndex ?? -1;
+  let bestCandidate: WildfireWeatherInput | null = currentIsWet ? null : currentCandidate;
+  let bestScore = bestCandidate
+    ? (computeMeteorologicalSubIndex(bestCandidate).subIndex ?? -1)
+    : -1;
 
   for (const h of weather.hourly.slice(0, 24)) {
     const isWetHour =
@@ -83,16 +94,17 @@ export function selectWorstCooccurrentWildfireWeather(
       windGustsKmh: h.windGustsKmh ?? null,
       dryDaysCount,
       last7dMm,
+      evaluatedAt: h.time,
     };
 
     const evaluated = computeMeteorologicalSubIndex(candidate).subIndex ?? -1;
-    if (evaluated > bestScore) {
+    if (bestCandidate === null || evaluated > bestScore) {
       bestScore = evaluated;
       bestCandidate = candidate;
     }
   }
 
-  return bestCandidate;
+  return bestCandidate ?? currentCandidate;
 }
 
 /**
@@ -112,6 +124,7 @@ export function computeMeteorologicalSubIndex(
         humidityUnder30: false,
         windOver30: false,
         conditionsMet: 0,
+        evaluatedAt: null,
       },
       dryDaysCount: null,
       factors: [],
@@ -139,6 +152,7 @@ export function computeMeteorologicalSubIndex(
         humidityUnder30: false,
         windOver30: false,
         conditionsMet: 0,
+        evaluatedAt: weather.evaluatedAt ?? null,
       },
       dryDaysCount: weather.dryDaysCount ?? null,
       factors: [],
@@ -192,15 +206,30 @@ export function computeMeteorologicalSubIndex(
   const dryDays = weather.dryDaysCount ?? null;
   const last7dMm = weather.last7dMm ?? null;
   let sDry = 0;
-  if (
-    (dryDays !== null && dryDays >= cfg.dryDaysScores.severeMinDays) ||
-    (last7dMm !== null && last7dMm < cfg.dry7dTotalThresholdMm)
+  let dryValueFormatted = '';
+  if (dryDays !== null && dryDays >= cfg.dryDaysScores.severeMinDays) {
+    sDry = cfg.dryDaysScores.severeScore;
+    dryValueFormatted = `${dryDays} días secos`;
+  } else if (
+    (dryDays === null || dryDays >= cfg.dryDaysScores.moderateMinDays) &&
+    last7dMm !== null &&
+    last7dMm < cfg.dry7dTotalThresholdMm
   ) {
     sDry = cfg.dryDaysScores.severeScore;
+    dryValueFormatted =
+      dryDays !== null
+        ? `${formatNumberEsAr(last7dMm, 1)} mm en 7 d (${dryDays} días secos)`
+        : `${formatNumberEsAr(last7dMm, 1)} mm en 7 d`;
   } else if (dryDays !== null && dryDays >= cfg.dryDaysScores.highMinDays) {
     sDry = cfg.dryDaysScores.highScore;
+    dryValueFormatted = `${dryDays} días secos`;
   } else if (dryDays !== null && dryDays >= cfg.dryDaysScores.moderateMinDays) {
     sDry = cfg.dryDaysScores.moderateScore;
+    dryValueFormatted = `${dryDays} días secos`;
+  } else if (dryDays !== null && last7dMm !== null && last7dMm < cfg.dry7dTotalThresholdMm) {
+    // Llovió hace 0–2 días pero el acumulado de 7 d sigue muy bajo (< 5 mm): aporte moderado sin contradecir UI
+    sDry = cfg.dryDaysScores.moderateScore;
+    dryValueFormatted = `${formatNumberEsAr(last7dMm, 1)} mm en 7 d (${dryDays} días secos)`;
   }
 
   const rawTotal = Math.min(100, Math.round(sTemp + sHumidity + sWind + sDry));
@@ -226,8 +255,7 @@ export function computeMeteorologicalSubIndex(
       id: 'wildfire-dry-days',
       domain: 'meteorological',
       label: 'Déficit de lluvia reciente (< 2 mm/día)',
-      valueFormatted:
-        dryDays !== null ? `${dryDays} días secos` : `${formatNumberEsAr(last7dMm, 1)} mm en 7 d`,
+      valueFormatted: dryValueFormatted,
       impact: sDry >= 25 ? 'high' : 'moderate',
     });
   }
@@ -242,6 +270,7 @@ export function computeMeteorologicalSubIndex(
       humidityUnder30,
       windOver30,
       conditionsMet,
+      evaluatedAt: weather.evaluatedAt ?? null,
     },
     dryDaysCount: dryDays,
     factors,
@@ -337,7 +366,10 @@ export function computeHotspotSubIndex(
 
   let score = 0;
   if (weight15 > 0) {
-    if (
+    if (within15kmReliable === 0) {
+      // Conjuntos exclusivamente de confianza baja (ej. acerías/industrias) nunca disparan Alto/Muy Alto (tope <= 35)
+      score = Math.min(35, Math.max(cfg.nearLowOnlyScore, Math.round(24 + weight15 * 10)));
+    } else if (
       weight15 >= cfg.nearVeryHighWeight ||
       (weight15 >= cfg.nearHighFrpWeight && maxFrp15 >= cfg.nearHighFrpMw)
     ) {
@@ -346,11 +378,15 @@ export function computeHotspotSubIndex(
     } else if (weight15 >= cfg.nearHighWeight) {
       score = cfg.nearHighScore;
     } else {
-      // Focos de confianza `low` aislados nunca disparan `high` ni `very_high`
       score = cfg.nearLowOnlyScore;
     }
   } else if (weight50 > 0) {
-    if (weight50 >= cfg.regionalVeryHeavyWeight) {
+    if (within50kmReliable === 0) {
+      score = Math.min(
+        35,
+        weight50 >= cfg.regionalModerateWeight ? cfg.regionalModerateScore : cfg.regionalLightScore,
+      );
+    } else if (weight50 >= cfg.regionalVeryHeavyWeight) {
       score = cfg.regionalVeryHeavyScore;
     } else if (weight50 >= cfg.regionalHeavyWeight) {
       score = cfg.regionalHeavyScore;
@@ -447,8 +483,8 @@ export function evaluateWildfireRisk(input: WildfireEvaluationInput): WildfireSn
       domain: 'system',
       label:
         input.firmsUnavailableReason ??
-        'Focos satelitales FIRMS sin configurar (FIRMS_MAP_KEY ausente); el riesgo refleja condiciones 30-30-30 y humo',
-      valueFormatted: 'MISSING_CONFIG',
+        'Focos satelitales desactivados por falta de clave en el servidor; el riesgo refleja condiciones 30-30-30 y humo',
+      valueFormatted: 'Sin clave',
       impact: 'low',
     });
   } else if (!firmsAvailable) {
@@ -497,7 +533,9 @@ export function evaluateWildfireRisk(input: WildfireEvaluationInput): WildfireSn
     hotspots: hotspotRes.enrichedHotspots,
     smokeMetrics: input.smoke ?? null,
     factors,
-    limitations: [...WILDFIRE_LIMITATIONS_ES],
+    limitations: buildWildfireLimitationsEs(
+      isLocationNearParanaCorridor(input.location.latitude, input.location.longitude),
+    ),
     disclaimer: LEGAL_DISCLAIMER_ES,
     status,
     attributions: input.attributions,

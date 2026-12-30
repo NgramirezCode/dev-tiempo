@@ -5,6 +5,7 @@ import {
   computeGaugeSubIndex,
   evaluateFloodRisk,
   evaluateSudestadaRisk,
+  isLocationNearParanaCorridor,
 } from '@shared/risk/floodRisk';
 import { formatHeightM, formatSignedDeltaM } from '@shared/risk/units';
 import type { DataAttribution } from '@shared/schemas/common';
@@ -588,5 +589,147 @@ describe('Modelo Hidrológico v2: Sudestada, Escala Real INA/PNA y Topología (A
     expect(alertOnlyWave?.valueFormatted).toBe(
       'Ramallo, Villa Constitución, Rosario +1 más (+6 pts)',
     );
+  });
+
+  it('AUD-17: aísla ciudades del interior de PBA (Pergamino, Tandil, Bahía Blanca, La Plata) del corredor Paraná, San Pedro y Ruta 9', () => {
+    expect(isLocationNearParanaCorridor(-33.68, -59.67)).toBe(true); // San Pedro
+    expect(isLocationNearParanaCorridor(-32.95, -60.63)).toBe(true); // Rosario
+
+    const interiorCities = [
+      { id: 'pergamino', name: 'Pergamino', latitude: -33.89, longitude: -60.57 },
+      { id: 'tandil', name: 'Tandil', latitude: -37.33, longitude: -59.13 },
+      { id: 'bahia-blanca', name: 'Bahía Blanca', latitude: -38.72, longitude: -62.27 },
+      { id: 'la-plata', name: 'La Plata', latitude: -34.92, longitude: -57.95 },
+    ];
+
+    const spStation = makeStation({ heightM: 3.17, officialStatus: 'normal' });
+
+    for (const city of interiorCities) {
+      expect(isLocationNearParanaCorridor(city.latitude, city.longitude)).toBe(false);
+
+      const snapshot = evaluateFloodRisk({
+        location: { latitude: city.latitude, longitude: city.longitude, isInPba: true },
+        precipitationSummary: {
+          last24hMm: 85,
+          last72hMm: 100,
+          last7dMm: 120,
+          next24hMm: 25,
+          next72hMm: 30,
+          daysWithoutSignificantRain: 0,
+        },
+        fluvialMetrics: null,
+        primaryStation: spStation,
+        corridorStations: [spStation],
+        attributions: [INA_ATTR],
+      });
+
+      expect(snapshot.primaryStation).toBeNull();
+      expect(snapshot.corridorStations).toEqual([]);
+      expect(snapshot.topographicZones).toEqual([]);
+      expect(snapshot.limitations.join(' ')).not.toMatch(
+        /San Pedro|Ruta 9|corredor del Río Paraná/i,
+      );
+
+      const alerts = generateEstimatedAlerts({
+        locationId: city.id,
+        flood: snapshot,
+      });
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0]?.officialReference.organism).toBe('SMN');
+      expect(alerts[0]?.title).toMatch(/pluvial|anegamiento/i);
+      expect(alerts[0]?.summary).not.toMatch(/San Pedro|Ruta 9|costanera/i);
+      expect(alerts[0]?.recommendations.join(' ')).not.toMatch(/Ruta 9|San Pedro/i);
+    }
+  });
+
+  it('AUD-18: cuando la estación INA está obsoleta (isStale: true), degrada explícitamente sin mezclar altura obsoleta con GloFAS', () => {
+    const staleSp = makeStation({
+      heightM: 3.55,
+      officialStatus: 'alert',
+      isStale: true,
+      observedAt: '2026-12-27T03:00:00Z',
+    });
+
+    const snapshot = evaluateFloodRisk({
+      location: { latitude: -33.68, longitude: -59.67, isInPba: true },
+      precipitationSummary: {
+        last24hMm: 5,
+        last72hMm: 10,
+        last7dMm: 20,
+        next24hMm: 0,
+        next72hMm: 0,
+        daysWithoutSignificantRain: 1,
+      },
+      fluvialMetrics: {
+        currentDischargeM3s: 36000,
+        peakForecast7dM3s: 39000,
+        peakForecastDate: '2027-01-03',
+        baselineP50M3s: 14500,
+        baselineP75M3s: 19500,
+        baselineP90M3s: 28000,
+        baselineP97M3s: 37500,
+        baselineMaxM3s: 42657,
+        ratioToMedian: 2.69,
+        trend3dPct: 4.5,
+      },
+      primaryStation: staleSp,
+      corridorStations: [staleSp],
+      attributions: [INA_ATTR],
+    });
+
+    expect(snapshot.status).toBe('degraded');
+    expect(snapshot.hydrologySource).toBe('glofas_fallback');
+    expect(snapshot.factors.some((f) => f.id === 'hydrology-station-stale')).toBe(true);
+
+    const alerts = generateEstimatedAlerts({
+      locationId: 'ar-san-pedro-pba',
+      flood: snapshot,
+    });
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.summary).not.toContain('3,55 m');
+  });
+
+  it('AUD-19: cuando domina lluvia extrema (110 mm) con río bajo (1,50 m), el título, factores y zonas reflejan riesgo pluvial/urbano', () => {
+    const lowRiver = makeStation({
+      heightM: 1.5,
+      delta24hM: -0.02,
+      trend: 'falling',
+      officialStatus: 'normal',
+    });
+
+    const snapshot = evaluateFloodRisk({
+      location: { latitude: -33.68, longitude: -59.67, isInPba: true },
+      precipitationSummary: {
+        last24hMm: 110,
+        last72hMm: 120,
+        last7dMm: 135,
+        next24hMm: 15,
+        next72hMm: 20,
+        daysWithoutSignificantRain: 0,
+      },
+      primaryStation: lowRiver,
+      corridorStations: [lowRiver],
+      attributions: [INA_ATTR],
+    });
+
+    expect(snapshot.level).toBe('very_high');
+    expect(snapshot.pluvialSubIndex).toBeGreaterThanOrEqual(85);
+    expect(snapshot.factors[0]?.domain).toBe('pluvial');
+    expect(snapshot.factors[0]?.id).toMatch(/^pluvial-/);
+
+    const bluff = snapshot.topographicZones?.find((z) => z.zone === 'bluff_urban');
+    const coast = snapshot.topographicZones?.find((z) => z.zone === 'riverfront_lowland');
+    expect(bluff?.level).toBe('very_high');
+    expect(bluff?.summaryEs).toMatch(/pluvial|anegamiento/i);
+    expect(coast?.summaryEs).toMatch(/lluvia local.*sin crecida crítica/i);
+
+    const alerts = generateEstimatedAlerts({
+      locationId: 'ar-san-pedro-pba',
+      flood: snapshot,
+    });
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.title).toMatch(/pluvial|urbano/i);
+    expect(alerts[0]?.title).not.toMatch(/ribereña e islas/i);
+    expect(alerts[0]?.summary).toMatch(/lluvia intensa.*casco urbano/i);
   });
 });

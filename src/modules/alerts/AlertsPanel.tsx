@@ -8,9 +8,10 @@ import { MESSAGES_ES_AR } from '@/i18n/es-AR';
 interface AlertsPanelProps {
   alerts: AlertItem[];
   compact?: boolean;
+  onViewAllAlerts?: () => void;
 }
 
-export function AlertsPanel({ alerts, compact = false }: AlertsPanelProps) {
+export function AlertsPanel({ alerts, compact = false, onViewAllAlerts }: AlertsPanelProps) {
   return (
     <section className="card" aria-labelledby="alerts-panel-heading">
       <div className="card-header">
@@ -117,6 +118,13 @@ export function AlertsPanel({ alerts, compact = false }: AlertsPanelProps) {
               </article>
             );
           })}
+          {compact && alerts.length > 3 && onViewAllAlerts && (
+            <div>
+              <button type="button" className="btn btn-secondary" onClick={onViewAllAlerts}>
+                <span>Ver todos los avisos ({alerts.length})</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
     </section>

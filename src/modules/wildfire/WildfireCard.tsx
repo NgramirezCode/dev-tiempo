@@ -77,7 +77,7 @@ export function WildfireCard({
           <span className="metric-label">{MESSAGES_ES_AR.wildfire.hotspots15km}</span>
           <span className="metric-value tabular-nums">
             {firmsDisabled
-              ? 'Sin FIRMS'
+              ? 'Sin datos satelitales'
               : `${wildfire.nearbyCounts.within15kmTotal} (${wildfire.nearbyCounts.within15kmReliable} alta/nom.)`}
           </span>
         </div>

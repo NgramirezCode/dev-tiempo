@@ -32,6 +32,12 @@ function getNumberFormatterEsAr(decimals: number, minDecimals: number): Intl.Num
   return formatter;
 }
 
+function normalizeNegativeZero(value: number, decimals: number): number {
+  const factor = 10 ** Math.max(0, decimals);
+  const rounded = Math.round(value * factor) / factor;
+  return Object.is(rounded, -0) || Math.abs(rounded) < 1e-9 ? 0 : rounded;
+}
+
 export function formatNumberEsAr(
   value: number | null | undefined,
   decimals = 1,
@@ -40,7 +46,8 @@ export function formatNumberEsAr(
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return '—';
   }
-  return getNumberFormatterEsAr(decimals, minDecimals).format(value);
+  const safe = normalizeNegativeZero(value, decimals);
+  return getNumberFormatterEsAr(decimals, minDecimals).format(safe);
 }
 
 export function formatTemperature(
@@ -94,8 +101,9 @@ export function formatSignedDeltaM(deltaM: number | null | undefined): string {
   if (deltaM === null || deltaM === undefined || !Number.isFinite(deltaM)) {
     return '—';
   }
-  const sign = deltaM > 0 ? '+' : '';
-  return `${sign}${formatNumberEsAr(deltaM, 2)} m`;
+  const normalized = normalizeNegativeZero(deltaM, 2);
+  const sign = normalized > 0 ? '+' : '';
+  return `${sign}${formatNumberEsAr(normalized, 2)} m`;
 }
 
 export function formatPm25(pm25: number | null | undefined): string {

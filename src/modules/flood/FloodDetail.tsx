@@ -7,9 +7,11 @@ import {
   formatPrecipitationMm,
   formatSignedDeltaM,
   formatWindDirectionCardinal,
+  formatWindSpeed,
 } from '@shared/risk/units';
 import type { FloodRiskSnapshot } from '@shared/schemas/flood';
 import type { HydrologyOfficialStatus, HydrologyTrend } from '@shared/schemas/hydrology';
+import type { WindUnit } from '@shared/schemas/preferences';
 import { ExternalLink, RefreshCw, Waves, Wind } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { AttributionFooter } from '@/components/AttributionFooter';
@@ -25,6 +27,7 @@ import type { ClientApiError } from '@/services/apiClient';
 interface FloodDetailProps {
   flood: FloodRiskSnapshot | null;
   error: ClientApiError | null;
+  windUnit?: WindUnit;
   isOfflineCache: boolean;
   cachedSavedAt: string | null;
   onRetry: () => void;
@@ -68,6 +71,7 @@ function formatShortDayMonth(isoDate: string): string {
 export function FloodDetail({
   flood,
   error,
+  windUnit = 'kmh',
   isOfflineCache,
   cachedSavedAt,
   onRetry,
@@ -198,9 +202,20 @@ export function FloodDetail({
             </div>
             <RiskBadge
               level={statusToRiskLevel(station.officialStatus)}
+              toneOverride={station.officialStatus === 'low_water' ? 'low_water' : undefined}
               labelOverride={`Estado oficial: ${OFFICIAL_STATUS_LABELS_ES[station.officialStatus]}`}
             />
           </div>
+
+          {station.isStale && (
+            <div className="banner banner-warning" role="status">
+              <span>
+                Lectura oficial antigua (&gt; 24 h): esta altura se muestra solo como referencia
+                histórica y no se mezcla con el puntaje hidrológico actual (calculado con lluvia y
+                caudal GloFAS).
+              </span>
+            </div>
+          )}
 
           <div className="metrics-grid">
             <div className="metric-item">
@@ -301,7 +316,9 @@ export function FloodDetail({
             <div className="gauge-bar-legend meta-text tabular-nums">
               <span>Escala: 0,00 m – {formatHeightM(gaugeMaxM)}</span>
               {station.zeroIgnM !== null && (
-                <span>Cero IGN: {formatNumberEsAr(station.zeroIgnM, 3)} m</span>
+                <span>
+                  Cero IGN (referencia altimétrica): {formatNumberEsAr(station.zeroIgnM, 3)} m
+                </span>
               )}
             </div>
           </div>
@@ -342,9 +359,9 @@ export function FloodDetail({
                 Factor Sudestada ({sudestada.severity === 'strong' ? 'Fuerte' : 'Moderada'}):
               </strong>{' '}
               viento del sector {formatWindDirectionCardinal(sudestada.dominantDirectionDeg)} hasta{' '}
-              {formatNumberEsAr(sudestada.sustainedSeWindKmh, 0)} km/h
+              {formatWindSpeed(sudestada.sustainedSeWindKmh, windUnit)}
               {sudestada.maxSeGustKmh
-                ? ` (ráfagas ${formatNumberEsAr(sudestada.maxSeGustKmh, 0)} km/h)`
+                ? ` (ráfagas ${formatWindSpeed(sudestada.maxSeGustKmh, windUnit)})`
                 : ''}{' '}
               durante {sudestada.durationHoursNext24h} h en las próximas 24 h (+
               {sudestada.bonusPoints} pts en zona ribereña/islas).
@@ -483,6 +500,7 @@ export function FloodDetail({
                     <td>
                       <RiskBadge
                         level={statusToRiskLevel(st.officialStatus)}
+                        toneOverride={st.officialStatus === 'low_water' ? 'low_water' : undefined}
                         labelOverride={OFFICIAL_STATUS_LABELS_ES[st.officialStatus]}
                       />
                     </td>
@@ -688,8 +706,8 @@ export function FloodDetail({
           </svg>
           <figcaption className="meta-text" style={{ marginTop: '4px' }}>
             Tendencia de cuenca (GloFAS 5 km): últimos 7 días (gris) y pronóstico 14 días (azul) ·
-            Línea punteada: p90 de 5 años ({formatDischargeM3s(flood.fluvialMetrics.baselineP90M3s)}
-            ).
+            Línea punteada: percentil 90 histórico de 5 años (p90 ={' '}
+            {formatDischargeM3s(flood.fluvialMetrics.baselineP90M3s)}).
           </figcaption>
           <details className="glofas-data-details">
             <summary>

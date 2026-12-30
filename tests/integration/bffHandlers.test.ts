@@ -202,6 +202,32 @@ describe('Integración de endpoints BFF (/api/*)', () => {
     expect(degBody.status).toBe('degraded');
     expect(degBody.fluvialSubIndex).toBeNull();
     expect(degBody.level).toBe('high');
+
+    // AUD-17: Ciudad del interior de PBA (Tandil / Bahía Blanca / La Plata) NO consulta INA aunque el flag esté activo
+    resetInaHydrologyState();
+    const interiorFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('alerta.ina.gob.ar')) {
+        throw new Error(`INA no debe invocarse fuera del corredor Paraná: ${url}`);
+      }
+      if (url.includes('flood-api.open-meteo.com')) {
+        return jsonRes(buildFloodFixture('normal', '2026-12-29'));
+      }
+      return jsonRes(buildOpenMeteoForecastFixture({ rain24h: 12 }));
+    });
+    const tandilRes = await handleFloodRequest(
+      new Request('http://localhost/api/flood?lat=-37.33&lon=-59.13'),
+      { HYDROLOGY_INA_ENABLED: 'true' },
+      interiorFetch,
+    );
+    expect(tandilRes.status).toBe(200);
+    expect(tandilRes.headers.get('cache-control')).toBe(
+      'public, max-age=0, s-maxage=10800, stale-while-revalidate=43200',
+    );
+    const tandilBody = await tandilRes.json();
+    expect(tandilBody.primaryStation).toBeNull();
+    expect(tandilBody.corridorStations).toEqual([]);
+    expect(tandilBody.limitations.join(' ')).not.toMatch(/San Pedro|Ruta 9/i);
   });
 
   it('GET /api/hydrology/stations cachea 30 m/2 h, soporta fallback /a5 San Pedro y respeta feature flag', async () => {

@@ -4,6 +4,7 @@ import type { AirQualitySnapshot } from '@shared/schemas/airQuality';
 import type { AlertItem } from '@shared/schemas/alerts';
 import type { FloodRiskSnapshot } from '@shared/schemas/flood';
 import type { LocationItem } from '@shared/schemas/location';
+import type { TempUnit, WindUnit } from '@shared/schemas/preferences';
 import type { WeatherSnapshot } from '@shared/schemas/weather';
 import type { WildfireSnapshot } from '@shared/schemas/wildfire';
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -79,7 +80,12 @@ function toClientError(err: unknown): ClientApiError {
   });
 }
 
-export function useWeatherData(location: LocationItem, isOnline: boolean): WeatherDataState {
+export function useWeatherData(
+  location: LocationItem,
+  isOnline: boolean,
+  tempUnit: TempUnit = 'C',
+  windUnit: WindUnit = 'kmh',
+): WeatherDataState {
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
   const [airQuality, setAirQuality] = useState<AirQualitySnapshot | null>(null);
   const [flood, setFlood] = useState<FloodRiskSnapshot | null>(null);
@@ -410,8 +416,10 @@ export function useWeatherData(location: LocationItem, isOnline: boolean): Weath
         airQuality,
         flood,
         wildfire,
+        tempUnit,
+        windUnit,
       }),
-    [location.id, weather, airQuality, flood, wildfire],
+    [location.id, weather, airQuality, flood, wildfire, tempUnit, windUnit],
   );
 
   return {

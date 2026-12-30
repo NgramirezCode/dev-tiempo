@@ -34,18 +34,44 @@ export const LEGAL_DISCLAIMER_ES =
 export const EMERGENCY_NUMBERS_ES =
   'Emergencias: 100 Bomberos · 103 Defensa Civil · 106 Prefectura Naval';
 
-export const FLOOD_LIMITATIONS_ES: readonly string[] = [
-  'Las alturas en metros provienen de INA SIyAH (red Prefectura Naval Argentina cada 3–12 h y estaciones telemétricas horarias SAT2); verificá siempre el último parte oficial en PNA e INA.',
-  'GloFAS v4 (resolución 5 km) modela caudales diarios de cuenca y actúa como tendencia/respaldo, pero no modela desagües pluviales urbanos, zanjas ni microtopografía de barranca.',
-  'El impacto fluvial varía según la cota local: el casco urbano de San Pedro sobre barranca (~29 m) responde a lluvia local, mientras que costanera, puerto, Riacho San Pedro e islas del Delta (0–3 m) dependen de la altura del río y la sudestada.',
-  'Las tormentas convectivas de verano en PBA pueden concentrar lluvias locales superiores al promedio de la grilla global (~9–11 km) de Open-Meteo.',
-];
+export function buildFloodLimitationsEs(
+  inParanaCorridor: boolean,
+  stationName?: string | null,
+): string[] {
+  if (!inParanaCorridor) {
+    return [
+      'GloFAS v4 (resolución 5 km) modela caudales diarios de grandes cuencas, pero no modela desagües pluviales urbanos, arroyos menores ni zanjas locales.',
+      'Las tormentas convectivas en la Provincia de Buenos Aires pueden concentrar lluvias locales superiores al promedio de la grilla global (~9–11 km) de Open-Meteo.',
+    ];
+  }
 
-export const WILDFIRE_LIMITATIONS_ES: readonly string[] = [
-  'La nubosidad densa o el humo espeso pueden ocultar focos activos durante la pasada satelital VIIRS (posibles falsos negativos).',
-  'Fuentes térmicas no incendiarias (industrias ribereñas, acerías en el corredor San Nicolás–Campana o reflejos solares) pueden generar falsos positivos, sobre todo en confianza baja.',
-  'La calidad del aire CAMS Global tiene una resolución aproximada de 45 km: una pluma angosta de humo desde las islas del Delta puede percibirse localmente antes de reflejarse completamente en el promedio de celda.',
-];
+  const localityRef = stationName
+    ? `el casco urbano en zona alta/barranca de ${stationName}`
+    : 'el casco urbano en zona alta o sobre barranca (~20–30 m)';
+
+  return [
+    'Las alturas en metros provienen de INA SIyAH (red Prefectura Naval Argentina cada 3–12 h y estaciones telemétricas horarias SAT2); verificá siempre el último parte oficial en PNA e INA.',
+    'GloFAS v4 (resolución 5 km) modela caudales diarios de cuenca y actúa como tendencia/respaldo, pero no modela desagües pluviales urbanos, zanjas ni microtopografía de barranca.',
+    `El impacto fluvial varía según la cota local: ${localityRef} responde a lluvia local, mientras que costanera, puerto e islas del Delta (0–3 m) dependen de la altura del río y la sudestada.`,
+    'Las tormentas convectivas de verano en PBA pueden concentrar lluvias locales superiores al promedio de la grilla global (~9–11 km) de Open-Meteo.',
+  ];
+}
+
+export function buildWildfireLimitationsEs(inParanaCorridor: boolean): string[] {
+  return [
+    'La nubosidad densa o el humo espeso pueden ocultar focos activos durante la pasada satelital VIIRS (posibles falsos negativos).',
+    inParanaCorridor
+      ? 'Fuentes térmicas no incendiarias (industrias ribereñas, acerías en el corredor San Nicolás–Campana o reflejos solares) pueden generar falsos positivos, sobre todo en confianza baja.'
+      : 'Fuentes térmicas no incendiarias (industrias, quemas controladas pequeñas o reflejos solares) pueden generar falsos positivos, sobre todo en confianza baja.',
+    inParanaCorridor
+      ? 'La calidad del aire CAMS Global tiene una resolución aproximada de 45 km: una pluma angosta de humo desde las islas del Delta puede percibirse localmente antes de reflejarse completamente en el promedio de celda.'
+      : 'La calidad del aire CAMS Global tiene una resolución aproximada de 45 km: una pluma angosta de humo rural o urbano puede percibirse localmente antes de reflejarse completamente en el promedio de celda.',
+  ];
+}
+
+export const FLOOD_LIMITATIONS_ES: readonly string[] = buildFloodLimitationsEs(true);
+
+export const WILDFIRE_LIMITATIONS_ES: readonly string[] = buildWildfireLimitationsEs(true);
 
 export const SOURCE_CATALOG = {
   'open-meteo-forecast': {

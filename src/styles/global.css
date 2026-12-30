@@ -572,6 +572,12 @@ select {
   border-color: var(--risk-very-high-border);
 }
 
+.risk-low_water {
+  background-color: var(--risk-low-water-bg);
+  color: var(--risk-low-water-fg);
+  border-color: var(--risk-low-water-border);
+}
+
 /* Badge compacto de calidad del aire / humo en portada */
 .aq-compact-card {
   display: flex;

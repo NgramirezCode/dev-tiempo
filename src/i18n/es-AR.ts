@@ -36,7 +36,7 @@ export const MESSAGES_ES_AR = {
     gpsDenied:
       'No pudimos acceder a tu ubicación GPS. Mantenemos {{location}}; podés elegir cualquier localidad desde el buscador.',
     firmsMissingConfig:
-      'Focos satelitales NASA FIRMS sin configurar en este servidor (FIRMS_MAP_KEY ausente). El riesgo de incendio se calcula con 30-30-30 y humo.',
+      'Focos satelitales NASA FIRMS no habilitados en este servidor. El riesgo de incendio se calcula con la Regla 30-30-30 y humo (CAMS).',
     pwaUpdateAvailable:
       'Hay una nueva versión de AlertaClima lista para aplicar. Actualizá cuando te resulte cómodo.',
     pwaUpdateNow: 'Actualizar ahora',
@@ -68,7 +68,7 @@ export const MESSAGES_ES_AR = {
     rain7d: 'Antecedente 7 días',
     currentDischarge: 'Caudal modelado (GloFAS)',
     peak7d: 'Pico previsto 7 d (GloFAS)',
-    median365: 'Mediana 5 años (p50)',
+    median365: 'Mediana histórica 5 años (p50)',
     noRiverCell: 'Celda sin cauce fluvial principal en grilla GloFAS (5 km)',
     limitationsTitle: 'Limitaciones y alcance del modelo',
   },

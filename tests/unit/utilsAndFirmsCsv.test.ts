@@ -1,4 +1,5 @@
 import { SAN_PEDRO_COORDS } from '@shared/constants/geography';
+import { describeWmoCode } from '@shared/constants/wmo';
 import {
   formatCalendarDateAr,
   formatDateTimeAr,
@@ -41,6 +42,7 @@ import {
   formatNumberEsAr,
   formatPm25,
   formatPrecipitationMm,
+  formatSignedDeltaM,
   formatTemperature,
   formatWindDirectionCardinal,
   formatWindSpeed,
@@ -250,5 +252,13 @@ describe('Utilidades de unidades, geografía, husos horarios y CSV NASA FIRMS', 
     expect(parsedMinimal[0]?.satellite).toBe('VIIRS');
     expect(parsedMinimal[1]?.satellite).toBe('CUSTOMSAT');
     expect(parsedMinimal[1]?.confidence).toBe('low');
+
+    // AUD-16 / AUD-30: normalización de -0, fechas calendario inexistentes (2026-02-30) y WMO sin jerga
+    expect(formatNumberEsAr(-0.0001, 1)).toBe('0,0');
+    expect(formatTemperature(-0.02, 'C', 1)).toBe('0,0 °C');
+    expect(formatSignedDeltaM(-0.001)).toBe('0,00 m');
+    expect(formatCalendarDateAr('2026-02-30')).toBe('—');
+    expect(parseFirmsUtcTimestamp('2026-02-30', '1200')).toBeNull();
+    expect(describeWmoCode(999).labelEs).not.toMatch(/WMO/i);
   });
 });

@@ -1,3 +1,4 @@
+import { formatDateTimeAr } from '@shared/risk/datetime';
 import {
   formatDistanceKm,
   formatNumberEsAr,
@@ -72,8 +73,8 @@ export function WildfireDetail({
       {wildfire.configStatus === 'MISSING_CONFIG' && (
         <div className="banner banner-info" role="status">
           <span>
-            Estado <strong>MISSING_CONFIG</strong>: falta <code>FIRMS_MAP_KEY</code> en el servidor.
-            El nivel actual refleja la Regla 30-30-30, días secos y humo (CAMS).
+            Focos satelitales NASA FIRMS no habilitados en este servidor. El nivel actual refleja la
+            Regla 30-30-30, los días secos y la presencia de humo (CAMS).
           </span>
         </div>
       )}
@@ -85,11 +86,15 @@ export function WildfireDetail({
         </h3>
         <p className="meta-text" style={{ marginBottom: '0.5rem' }}>
           Valores correspondientes a la hora pico más desfavorable evaluada en las próximas 24 h
-          (co-ocurrencia horaria de temperatura, humedad y viento).
+          (co-ocurrencia horaria de temperatura, humedad y viento)
+          {wildfire.rule303030.evaluatedAt
+            ? ` · Hora evaluada: ${formatDateTimeAr(wildfire.rule303030.evaluatedAt)}`
+            : ''}
+          .
         </p>
         <div className="rule-grid">
           <div className={`rule-pill ${wildfire.rule303030.tempOver30 ? 'rule-pill-active' : ''}`}>
-            <span>Temperatura &gt; 30 °C</span>
+            <span>{tempUnit === 'F' ? 'Temperatura > 86 °F' : 'Temperatura > 30 °C'}</span>
             <strong className="tabular-nums">
               {formatTemperature(wildfire.rule303030.temperatureC, tempUnit, 1)}{' '}
               {wildfire.rule303030.tempOver30 ? '(Activa)' : '(Normal)'}
@@ -107,7 +112,7 @@ export function WildfireDetail({
             </strong>
           </div>
           <div className={`rule-pill ${wildfire.rule303030.windOver30 ? 'rule-pill-active' : ''}`}>
-            <span>Viento &gt; 30 km/h</span>
+            <span>{windUnit === 'ms' ? 'Viento > 8,3 m/s' : 'Viento > 30 km/h'}</span>
             <strong className="tabular-nums">
               {formatWindSpeed(wildfire.rule303030.windSpeedKmh, windUnit)}{' '}
               {wildfire.rule303030.windOver30 ? '(Activa)' : '(Normal)'}
@@ -145,7 +150,7 @@ export function WildfireDetail({
           </span>
         </div>
         <div className="metric-item">
-          <span className="metric-label">Total focos PBA (bbox)</span>
+          <span className="metric-label">Total focos en PBA y Delta</span>
           <span className="metric-value tabular-nums">{wildfire.hotspots.length}</span>
         </div>
       </div>

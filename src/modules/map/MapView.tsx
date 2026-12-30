@@ -970,7 +970,7 @@ export default function MapView({
               {MESSAGES_ES_AR.map.title} · {location.name}
             </h2>
             <p className="meta-text">
-              Estilos OpenFreeMap ({resolvedTheme === 'dark' ? 'dark' : 'liberty'}) · Bbox PBA +
+              Estilos OpenFreeMap ({resolvedTheme === 'dark' ? 'dark' : 'liberty'}) · Área PBA y
               Delta del Paraná
             </p>
           </div>
@@ -1267,6 +1267,9 @@ export default function MapView({
                                       ? 'moderate'
                                       : 'low'
                               }
+                              toneOverride={
+                                st.officialStatus === 'low_water' ? 'low_water' : undefined
+                              }
                               labelOverride={STATION_STATUS_LABELS_ES[st.officialStatus]}
                             />
                           </td>
@@ -1302,7 +1305,7 @@ export default function MapView({
             {filteredHotspots.length === 0 ? (
               <p className="meta-text">
                 {wildfire?.configStatus === 'MISSING_CONFIG'
-                  ? 'Sin focos satelitales: falta configurar FIRMS_MAP_KEY en el servidor.'
+                  ? 'Sin focos satelitales: el servicio NASA FIRMS no está habilitado en este servidor.'
                   : 'No se detectaron focos de calor en PBA + Delta para el filtro y período seleccionados.'}
               </p>
             ) : (
@@ -1322,7 +1325,7 @@ export default function MapView({
                       <th scope="col">Ubicación (Lat, Lon)</th>
                       <th scope="col">Confianza</th>
                       <th scope="col">Distancia a {location.name}</th>
-                      <th scope="col">FRP (MW)</th>
+                      <th scope="col">Intensidad (FRP, MW)</th>
                       <th scope="col">Satélite</th>
                       <th scope="col">Pasada (UTC-3)</th>
                     </tr>

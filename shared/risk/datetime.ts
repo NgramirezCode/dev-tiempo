@@ -73,9 +73,21 @@ export function formatTimeAr(
   return `${parts.hour}:${parts.minute}`;
 }
 
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const probe = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  return (
+    !Number.isNaN(probe.getTime()) &&
+    probe.getUTCFullYear() === year &&
+    probe.getUTCMonth() === month - 1 &&
+    probe.getUTCDate() === day
+  );
+}
+
 /**
  * Formatea una fecha calendario "YYYY-MM-DD" sin corrimientos de huso horario
- * (evita el bug de `new Date("2026-12-29")` en UTC-3).
+ * (evita el bug de `new Date("2026-12-29")` en UTC-3 y rechaza fechas inexistentes como 2026-02-30).
  */
 export function formatCalendarDateAr(
   isoDate: string | null | undefined,
@@ -87,8 +99,9 @@ export function formatCalendarDateAr(
   const month = Number(monthStr);
   const day = Number(dayStr);
 
+  if (!isValidCalendarDate(year, month, day)) return '—';
+
   const safeUtcNoon = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
-  if (Number.isNaN(safeUtcNoon.getTime())) return '—';
 
   const dayMonth = `${dayStr}/${monthStr}`;
   if (!includeWeekday) return dayMonth;
@@ -127,6 +140,11 @@ export function parseFirmsUtcTimestamp(acqDate: string, acqTime: string): string
   const cleanDate = acqDate.trim();
   const cleanTime = acqTime.trim().replace(/\D/g, '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate) || cleanTime.length === 0 || cleanTime.length > 4) {
+    return null;
+  }
+
+  const [yearStr, monthStr, dayStr] = cleanDate.split('-');
+  if (!isValidCalendarDate(Number(yearStr), Number(monthStr), Number(dayStr))) {
     return null;
   }
 

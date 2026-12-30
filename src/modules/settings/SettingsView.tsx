@@ -1,5 +1,6 @@
 import { DEFAULT_LOCATION_DATA } from '@shared/constants/geography';
 import { OFFICIAL_URLS, SOURCE_CATALOG } from '@shared/constants/sources';
+import { isLocationNearParanaCorridor } from '@shared/risk/floodRisk';
 import type { AirQualitySnapshot } from '@shared/schemas/airQuality';
 import type { FloodRiskSnapshot } from '@shared/schemas/flood';
 import type { LocationItem } from '@shared/schemas/location';
@@ -16,6 +17,7 @@ import { useId, useRef } from 'react';
 
 interface SettingsViewProps {
   preferences: UserPreferences;
+  activeLocation?: LocationItem;
   favorites: LocationItem[];
   weather: WeatherSnapshot | null;
   airQuality: AirQualitySnapshot | null;
@@ -29,6 +31,7 @@ interface SettingsViewProps {
 
 export function SettingsView({
   preferences,
+  activeLocation,
   favorites,
   weather,
   airQuality,
@@ -179,11 +182,16 @@ export function SettingsView({
           <li className="factor-row">
             <span>Hidrometría real (INA SIyAH / PNA)</span>
             <strong>
-              {flood?.primaryStation
-                ? `Operativo (${flood.primaryStation.name})`
-                : flood?.corridorStations && flood.corridorStations.length > 0
-                  ? `Corredor Paraná (${flood.corridorStations.length} puertos)`
-                  : 'Respaldo GloFAS'}
+              {activeLocation &&
+              !isLocationNearParanaCorridor(activeLocation.latitude, activeLocation.longitude)
+                ? 'No aplica fuera del corredor Paraná'
+                : flood?.primaryStation
+                  ? flood.primaryStation.isStale
+                    ? `Dato antiguo (${flood.primaryStation.name}) · Respaldo GloFAS`
+                    : `Operativo (${flood.primaryStation.name})`
+                  : flood?.corridorStations && flood.corridorStations.length > 0
+                    ? `Corredor Paraná (${flood.corridorStations.length} puertos)`
+                    : 'Respaldo GloFAS'}
             </strong>
           </li>
           <li className="factor-row">
@@ -197,7 +205,7 @@ export function SettingsView({
             <strong>
               {wildfire
                 ? wildfire.configStatus === 'MISSING_CONFIG'
-                  ? 'Sin clave FIRMS_MAP_KEY'
+                  ? 'No habilitado en este servidor'
                   : wildfire.status === 'ok'
                     ? 'Operativo'
                     : 'Parcial'

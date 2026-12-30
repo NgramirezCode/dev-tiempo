@@ -1,5 +1,5 @@
 import { CACHE_POLICIES } from '../../shared/constants/cache.js';
-import { evaluateFloodRisk } from '../../shared/risk/floodRisk.js';
+import { evaluateFloodRisk, isLocationNearParanaCorridor } from '../../shared/risk/floodRisk.js';
 import type { DataAttribution } from '../../shared/schemas/common.js';
 import { FloodRiskSnapshotSchema } from '../../shared/schemas/flood.js';
 import { fetchInaHydrologyCorridor } from '../_lib/adapters/inaHydrology.js';
@@ -21,11 +21,14 @@ export async function handleFloodRequest(
 
   try {
     const coords = parseCoordinatesFromRequest(request);
+    const nearParanaCorridor = isLocationNearParanaCorridor(coords.latitude, coords.longitude);
 
     const [inaOutcome, floodOutcome, forecastOutcome] = await Promise.allSettled([
-      fetchInaHydrologyCorridor(coords.latitude, coords.longitude, env, {
-        fetchImpl,
-      }),
+      nearParanaCorridor
+        ? fetchInaHydrologyCorridor(coords.latitude, coords.longitude, env, {
+            fetchImpl,
+          })
+        : Promise.resolve(null),
       fetchOpenMeteoFlood(coords.latitude, coords.longitude, {
         timeoutMs: env.upstreamTimeoutMs,
         fetchImpl,
@@ -100,7 +103,7 @@ export async function handleFloodRequest(
       status: 200,
       upstream: upstreamLabel,
       latencyMs: Date.now() - startedAt,
-      isFallback: !floodData || (!hasInaStations && env.hydrologyInaEnabled),
+      isFallback: !floodData || (nearParanaCorridor && !hasInaStations && env.hydrologyInaEnabled),
     });
 
     const cachePolicy = hasInaStations

@@ -4,10 +4,12 @@ import { OFFICIAL_URLS, SOURCE_CATALOG } from '@shared/constants/sources';
 import { shiftIsoDate } from '@shared/risk/datetime';
 import { generateEstimatedAlerts } from '@shared/risk/estimatedAlerts';
 import { evaluateFloodRisk } from '@shared/risk/floodRisk';
+import { evaluateWildfireRisk } from '@shared/risk/wildfireRisk';
+import type { AlertItem } from '@shared/schemas/alerts';
 import type { DataAttribution } from '@shared/schemas/common';
 import type { FloodRiskSnapshot } from '@shared/schemas/flood';
 import type { HydrologyStationSnapshot } from '@shared/schemas/hydrology';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AlertsPanel } from '@/modules/alerts/AlertsPanel';
 import { FloodDetail } from '@/modules/flood/FloodDetail';
@@ -15,6 +17,8 @@ import MapView, {
   STATION_STATUS_COLORS_DARK,
   STATION_STATUS_COLORS_LIGHT,
 } from '@/modules/map/MapView';
+import { SettingsView } from '@/modules/settings/SettingsView';
+import { WildfireDetail } from '@/modules/wildfire/WildfireDetail';
 import { DEFAULT_LOCATION } from '@/services/storage';
 import { normalizeOpenMeteoForecast } from '../../api/_lib/adapters/openMeteoForecast';
 import { buildOpenMeteoForecastFixture } from '../fixtures/mockPayloads';
@@ -288,5 +292,141 @@ describe('Pulido UI v0.4.2: AlertsPanel, gráfico GloFAS p90 y leyenda de estaci
     );
 
     assertLegendPalette(STATION_STATUS_COLORS_DARK);
+  });
+
+  it('AUD-16/18/30/31: AlertsPanel compact >3 muestra CTA, FloodDetail usa violeta Aguas bajas + aviso isStale + m/s, WildfireDetail adapta °F/m/s sin jerga y Settings aísla interior PBA', () => {
+    const fourAlerts: AlertItem[] = [1, 2, 3, 4].map((idx) => ({
+      id: `est-test-${idx}`,
+      locationId: 'ar-san-pedro-pba',
+      kind: 'estimated_advisory',
+      domain: 'weather',
+      severity: 'high',
+      title: `Aviso estimado ${idx}`,
+      summary: `Resumen ${idx}`,
+      triggeredBy: ['Factor de prueba'],
+      effectiveFrom: '2026-12-29T15:00:00Z',
+      effectiveUntil: '2026-12-30T15:00:00Z',
+      recommendations: ['Seguir canales oficiales.'],
+      officialReference: {
+        organism: 'SMN',
+        label: 'Consultar SAT SMN',
+        url: OFFICIAL_URLS.smnAlerts,
+      },
+      attribution: FLOOD_ATTR,
+    }));
+    const onViewAll = vi.fn();
+    render(<AlertsPanel alerts={fourAlerts} compact onViewAllAlerts={onViewAll} />);
+    expect(screen.getAllByRole('article')).toHaveLength(3);
+    const cta = screen.getByRole('button', { name: 'Ver todos los avisos (4)' });
+    fireEvent.click(cta);
+    expect(onViewAll).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    // FloodDetail con estación low_water + isStale + sudestada en m/s
+    const baseFlood = buildFullSeriesFloodSnapshot();
+    const lowWaterStaleFlood: FloodRiskSnapshot = {
+      ...baseFlood,
+      primaryStation: {
+        ...baseFlood.primaryStation!,
+        officialStatus: 'low_water',
+        isStale: true,
+      },
+      corridorStations: [
+        {
+          ...baseFlood.primaryStation!,
+          officialStatus: 'low_water',
+          isStale: true,
+        },
+      ],
+      sudestadaMetrics: {
+        active: true,
+        severity: 'moderate',
+        sustainedSeWindKmh: 36,
+        maxSeGustKmh: 54,
+        dominantDirectionDeg: 150,
+        durationHoursNext24h: 4,
+        bonusPoints: 8,
+      },
+    };
+    const { container } = render(
+      <FloodDetail
+        flood={lowWaterStaleFlood}
+        error={null}
+        windUnit="ms"
+        isOfflineCache={false}
+        cachedSavedAt={null}
+        onRetry={() => {}}
+      />,
+    );
+    expect(container.querySelector('.risk-low_water')).not.toBeNull();
+    expect(screen.getByText(/Lectura oficial antigua/i)).toBeInTheDocument();
+    expect(screen.getByText(/10,0 m\/s/i)).toBeInTheDocument();
+    cleanup();
+
+    // WildfireDetail en °F y m/s sin jerga MISSING_CONFIG / FIRMS_MAP_KEY / bbox
+    const wf = evaluateWildfireRisk({
+      location: { latitude: -33.68, longitude: -59.67, isInPba: true },
+      weather: {
+        temperatureC: 32,
+        relativeHumidityPct: 26,
+        windSpeedKmh: 36,
+        dryDaysCount: 4,
+        last7dMm: 1,
+        evaluatedAt: '2026-12-29T18:00:00-03:00',
+      },
+      hotspots: [],
+      firmsAvailable: false,
+      configStatus: 'MISSING_CONFIG',
+      smoke: null,
+      attributions: [FLOOD_ATTR],
+    });
+    const wfView = render(
+      <WildfireDetail
+        wildfire={wf}
+        airQuality={null}
+        error={null}
+        tempUnit="F"
+        windUnit="ms"
+        isOfflineCache={false}
+        cachedSavedAt={null}
+        onRetry={() => {}}
+        onOpenMap={() => {}}
+      />,
+    );
+    expect(screen.getByText('Temperatura > 86 °F')).toBeInTheDocument();
+    expect(screen.getByText('Viento > 8,3 m/s')).toBeInTheDocument();
+    expect(screen.getByText(/Hora evaluada:/i)).toBeInTheDocument();
+    expect(wfView.container.textContent).not.toMatch(/MISSING_CONFIG|FIRMS_MAP_KEY|bbox/i);
+    cleanup();
+
+    // SettingsView fuera del corredor Paraná (Tandil)
+    render(
+      <SettingsView
+        preferences={{
+          theme: 'system',
+          tempUnit: 'C',
+          windUnit: 'kmh',
+          activeLocationId: 'tandil',
+        }}
+        activeLocation={{
+          ...DEFAULT_LOCATION,
+          id: 'tandil',
+          name: 'Tandil',
+          latitude: -37.33,
+          longitude: -59.13,
+        }}
+        favorites={[DEFAULT_LOCATION]}
+        weather={null}
+        airQuality={null}
+        flood={null}
+        wildfire={wf}
+        onUpdatePreferences={() => {}}
+        onSelectLocation={() => {}}
+        onRemoveFavorite={() => {}}
+        onClearAllData={async () => {}}
+      />,
+    );
+    expect(screen.getByText('No aplica fuera del corredor Paraná')).toBeInTheDocument();
+    expect(screen.queryByText(/FIRMS_MAP_KEY/)).not.toBeInTheDocument();
   });
 });

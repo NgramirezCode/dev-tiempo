@@ -223,6 +223,8 @@ export const PARANA_CORRIDOR_WFS_UNIDS: readonly number[] = [
 export const HYDROLOGY_V2_THRESHOLDS = {
   /** Radio máximo para considerar una estación hidrométrica como estación local primaria. */
   maxPrimaryStationDistanceKm: 35,
+  /** Radio máximo respecto al corredor Paraná/Delta para consultar INA SIyAH y mostrar la tabla del corredor. */
+  maxCorridorQueryDistanceKm: 60,
   /** Antigüedad máxima (horas) para considerar fresca una lectura de escala PNA (ciclo 3–12 h). */
   staleHoursThreshold: 24,
   /** Margen por debajo de la cota de alerta donde inicia el tramo Moderado (25–49). */

@@ -137,7 +137,12 @@ export function App() {
     document.title = `${activeLocation.name} · ${TAB_TITLES[activeTab]} | ${appName}`;
   }, [activeLocation.name, activeTab]);
 
-  const weatherState = useWeatherData(activeLocation, isOnline);
+  const weatherState = useWeatherData(
+    activeLocation,
+    isOnline,
+    preferences.tempUnit,
+    preferences.windUnit,
+  );
   const { resetAll: resetWeatherData } = weatherState;
 
   const updatePreferences = useCallback((partial: Partial<UserPreferences>) => {
@@ -442,7 +447,11 @@ export function App() {
               </div>
             )}
 
-            <AlertsPanel alerts={weatherState.alerts} compact />
+            <AlertsPanel
+              alerts={weatherState.alerts}
+              compact
+              onViewAllAlerts={() => handleSelectTab('risks')}
+            />
           </ErrorBoundary>
         )}
 
@@ -511,6 +520,7 @@ export function App() {
             >
               <LazySettingsView
                 preferences={preferences}
+                activeLocation={activeLocation}
                 favorites={favorites}
                 weather={weatherState.weather}
                 airQuality={weatherState.airQuality}

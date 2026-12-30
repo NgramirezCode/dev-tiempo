@@ -210,20 +210,40 @@ export function normalizeOpenMeteoForecast(
   const next72hMm =
     next72hFromHourly ?? sumNullableSlice(daily.slice(0, 3).map((d) => d.precipitationSumMm));
 
-  let daysWithoutSignificantRain: number | null = null;
-  if (pastDailyPrecip.length > 0) {
-    let dryStreak = 0;
-    const threshold = WILDFIRE_RISK_THRESHOLDS.rule303030.significantRainMm;
-    for (let i = pastDailyPrecip.length - 1; i >= 0; i -= 1) {
-      const mm = pastDailyPrecip[i];
-      if (mm === null || mm === undefined) break;
-      if (mm < threshold) {
-        dryStreak += 1;
-      } else {
-        break;
+  // Lluvia ya ocurrida hoy hasta la hora actual (corta la racha seca del día en curso si >= 2 mm)
+  let todayObservedRainMm: number | null = null;
+  if (hourlyTimes.length > 0 && hourlyPrecip.length > 0) {
+    const todayHours: (number | null)[] = [];
+    for (let i = 0; i <= Math.min(currentHourIdx, hourlyTimes.length - 1); i += 1) {
+      if (hourlyTimes[i]?.startsWith(currentDate)) {
+        todayHours.push(hourlyPrecip[i] ?? null);
       }
     }
-    daysWithoutSignificantRain = dryStreak;
+    todayObservedRainMm = sumNullableSlice(todayHours);
+  }
+  const currentInstantRainMm = nonNegativeOrNull(data.current.precipitation) ?? 0;
+
+  let daysWithoutSignificantRain: number | null = null;
+  if (pastDailyPrecip.length > 0) {
+    const threshold = WILDFIRE_RISK_THRESHOLDS.rule303030.significantRainMm;
+    if (
+      (todayObservedRainMm !== null && todayObservedRainMm >= threshold) ||
+      currentInstantRainMm >= threshold
+    ) {
+      daysWithoutSignificantRain = 0;
+    } else {
+      let dryStreak = 0;
+      for (let i = pastDailyPrecip.length - 1; i >= 0; i -= 1) {
+        const mm = pastDailyPrecip[i];
+        if (mm === null || mm === undefined) break;
+        if (mm < threshold) {
+          dryStreak += 1;
+        } else {
+          break;
+        }
+      }
+      daysWithoutSignificantRain = dryStreak;
+    }
   }
 
   const precipitationSummary: PrecipitationSummary = {

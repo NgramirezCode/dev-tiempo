@@ -278,4 +278,84 @@ describe('Generador determinístico de avisos estimados (shared/risk/estimatedAl
       expect.objectContaining({ organism: 'SMN', url: OFFICIAL_URLS.smnAlerts }),
     ]);
   });
+
+  it('AUD-15/16/20: ignora daily[0] pasado si next24h está calmo, filtra factores impact=low, respeta °F/m/s y evita WMO crudo o focos > 50 km', () => {
+    // 1) Tormenta/calor en daily[0] (ya ocurrida más temprano hoy), pero current y next24h calmos -> 0 avisos
+    const rawCalmNext24 = buildOpenMeteoForecastFixture({
+      tempC: 23,
+      gustsKmh: 20,
+      weatherCode: 1,
+      rain24h: 0,
+    });
+    rawCalmNext24.daily.weather_code[7] = 95;
+    rawCalmNext24.daily.temperature_2m_max[7] = 40;
+    const weatherCalm = normalizeOpenMeteoForecast(rawCalmNext24, -33.68, -59.67);
+    expect(
+      generateEstimatedAlerts({
+        locationId: 'ar-san-pedro-pba',
+        weather: weatherCalm,
+      }),
+    ).toHaveLength(0);
+
+    // 2) Tormenta + calor en unidades imperiales/SI (°F y m/s) sin código "WMO 95" crudo
+    const rawStormHeat = buildOpenMeteoForecastFixture({
+      tempC: 37,
+      gustsKmh: 72,
+      weatherCode: 95,
+      rain24h: 5,
+    });
+    const weatherStormHeat = normalizeOpenMeteoForecast(rawStormHeat, -33.68, -59.67);
+    const unitAlerts = generateEstimatedAlerts({
+      locationId: 'ar-san-pedro-pba',
+      weather: weatherStormHeat,
+      tempUnit: 'F',
+      windUnit: 'ms',
+    });
+    const storm = unitAlerts.find((a) => a.id === 'est-weather-storm-ar-san-pedro-pba');
+    const heat = unitAlerts.find((a) => a.id === 'est-weather-heat-ar-san-pedro-pba');
+    expect(storm?.summary).toContain('m/s');
+    expect(storm?.summary).not.toContain('WMO 95');
+    expect(storm?.triggeredBy.join(' ')).not.toContain('WMO 95');
+    expect(heat?.summary).toContain('°F');
+
+    // 3) Wildfire con 30-30-30 alto, aire bueno (smoke < 50) y foco más cercano a 120 km (> 50 km)
+    const wildfireFarSpot = evaluateWildfireRisk({
+      location: { latitude: -33.68, longitude: -59.67, isInPba: true },
+      weather: {
+        temperatureC: 34,
+        relativeHumidityPct: 24,
+        windSpeedKmh: 36,
+        dryDaysCount: 5,
+        last7dMm: 1,
+      },
+      hotspots: [
+        {
+          id: 'far-1',
+          latitude: -34.8,
+          longitude: -59.67,
+          acquiredAt: '2026-12-29T12:00:00Z',
+          acqDate: '2026-12-29',
+          acqTime: '1200',
+          satellite: 'NOAA-20',
+          instrument: 'VIIRS',
+          confidence: 'high',
+          frpMw: 30,
+          brightTi4K: 340,
+          dayNight: 'D',
+        },
+      ],
+      firmsAvailable: true,
+      smoke: { pm25: 5, pm10: 8, carbonMonoxide: 100, usAqi: 24 },
+      attributions: [weatherStormHeat.attribution],
+    });
+    const wfAlerts = generateEstimatedAlerts({
+      locationId: 'ar-san-pedro-pba',
+      wildfire: wildfireFarSpot,
+    });
+    expect(wfAlerts).toHaveLength(1);
+    expect(wfAlerts[0]?.title).not.toContain('y humo');
+    expect(wfAlerts[0]?.summary).not.toContain('Foco más cercano');
+    // Solo factores con impact !== 'low' en triggeredBy
+    expect(wfAlerts[0]?.triggeredBy.join(' ')).not.toContain('Calidad del aire');
+  });
 });

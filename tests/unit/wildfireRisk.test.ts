@@ -305,4 +305,72 @@ describe('Motor determinístico de riesgo de incendios y humo (shared/risk/wildf
     expect(snapshot.score).toBe(snapshot.meteorologicalSubIndex);
     expect(snapshot.score).toBeLessThan(50);
   });
+
+  it('AUD-21: suprime currentCandidate húmedo, informa evaluatedAt, corrige dryDays=0 con poca lluvia 7 d y acota focos exclusivamente low <= 35', () => {
+    const raw = buildOpenMeteoForecastFixture({
+      tempC: 24,
+      humidityPct: 60,
+      windKmh: 12,
+      gustsKmh: 18,
+      weatherCode: 63,
+      rain24h: 0,
+    });
+    // Hora actual con 33°C/24%/36km/h PERO lloviendo intensamente (4.2 mm) -> debe suprimirse
+    raw.current.temperature_2m = 33;
+    raw.current.relative_humidity_2m = 24;
+    raw.current.wind_speed_10m = 36;
+    raw.current.wind_gusts_10m = 50;
+    raw.current.precipitation = 4.2;
+    const h0 = raw.hourly.time.findIndex((t) => t.startsWith('2026-12-29T09'));
+    raw.hourly.precipitation[h0] = 4.2;
+    raw.hourly.temperature_2m[h0 + 6] = 31.2;
+    raw.hourly.relative_humidity_2m[h0 + 6] = 42;
+    raw.hourly.wind_speed_10m[h0 + 6] = 22;
+    raw.hourly.precipitation[h0 + 6] = 0;
+
+    const weather = normalizeOpenMeteoForecast(raw, -33.68, -59.67);
+    // La lluvia observada de hoy corta daysWithoutSignificantRain a 0
+    expect(weather.precipitationSummary.daysWithoutSignificantRain).toBe(0);
+
+    const worst = selectWorstCooccurrentWildfireWeather(weather);
+    expect(worst.evaluatedAt).toBe(weather.hourly[6]?.time);
+    // Al estar lloviendo en current, elige el pico seco de las 15:00 (31,2 °C) y no el 33 °C húmedo
+    expect(worst.temperatureC).toBe(31.2);
+
+    // dryDays=0 con last7dMm < 5 recibe +8 pts con etiqueta coherente sin contradicción
+    const dryFix = computeMeteorologicalSubIndex({
+      temperatureC: 24,
+      relativeHumidityPct: 50,
+      windSpeedKmh: 12,
+      dryDaysCount: 0,
+      last7dMm: 4.5,
+    });
+    const dryFactor = dryFix.factors.find((f) => f.id === 'wildfire-dry-days');
+    expect(dryFactor?.valueFormatted).toContain('0 días secos');
+    expect(dryFactor?.valueFormatted).toContain('4,5 mm en 7 d');
+
+    // 5 focos exclusivamente 'low' a <= 15 km quedan acotados a <= 35 (moderate), nunca high/very_high
+    const fiveLowSpots = Array.from({ length: 5 }, (_, i) =>
+      makeHotspot(`low-only-${i}`, -33.62 - i * 0.005, -59.62, 'low', 12),
+    );
+    const lowOnlyRes = computeHotspotSubIndex(fiveLowSpots, SAN_PEDRO_LOC, true);
+    expect(lowOnlyRes.nearbyCounts.within15kmTotal).toBe(5);
+    expect(lowOnlyRes.nearbyCounts.within15kmReliable).toBe(0);
+    expect(lowOnlyRes.subIndex).toBeLessThanOrEqual(35);
+
+    // MISSING_CONFIG sin jerga de variables de entorno en los factores visibles
+    const missingEval = evaluateWildfireRisk({
+      location: SAN_PEDRO_LOC,
+      weather: worst,
+      hotspots: [],
+      firmsAvailable: false,
+      configStatus: 'MISSING_CONFIG',
+      smoke: null,
+      attributions: [SAMPLE_ATTR],
+    });
+    expect(missingEval.rule303030.evaluatedAt).toBe(worst.evaluatedAt);
+    expect(missingEval.factors.map((f) => `${f.label} ${f.valueFormatted}`).join(' ')).not.toMatch(
+      /FIRMS_MAP_KEY|MISSING_CONFIG/,
+    );
+  });
 });

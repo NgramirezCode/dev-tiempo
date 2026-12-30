@@ -41,6 +41,7 @@ export default function RisksView({
       <FloodDetail
         flood={flood}
         error={errors.flood}
+        windUnit={windUnit}
         isOfflineCache={isOfflineCache}
         cachedSavedAt={cachedSavedAt}
         onRetry={() => onRetryDomain('flood')}

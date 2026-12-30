@@ -51,7 +51,7 @@ export function describeWmoCode(code: number | null | undefined): WmoConditionIn
   if (code === null || code === undefined || !Number.isFinite(code)) {
     return { labelEs: 'Condición sin dato', icon: 'unknown' };
   }
-  return WMO_TABLE[code] ?? { labelEs: `Condición WMO ${code}`, icon: 'unknown' };
+  return WMO_TABLE[code] ?? { labelEs: `Condición meteorológica (${code})`, icon: 'unknown' };
 }
 
 /**

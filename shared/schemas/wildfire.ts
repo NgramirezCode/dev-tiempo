@@ -95,6 +95,7 @@ export const WildfireSnapshotSchema = z.object({
     humidityUnder30: z.boolean(),
     windOver30: z.boolean(),
     conditionsMet: z.number().int().min(0).max(3),
+    evaluatedAt: IsoTimestampSchema.nullable().optional(),
   }),
   dryDaysCount: z.number().int().nonnegative().nullable(),
   nearbyCounts: z.object({

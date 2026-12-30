@@ -57,6 +57,10 @@
   --risk-very-high-fg: #991b1b;
   --risk-very-high-border: #dc2626;
 
+  --risk-low-water-bg: #f5f3ff;
+  --risk-low-water-fg: #5b21b6;
+  --risk-low-water-border: #6d28d9;
+
   --info-bg: #e0f2fe;
   --info-fg: #0c4a6e;
   --info-border: #0284c7;
@@ -106,6 +110,10 @@
     --risk-very-high-bg: #450a0a;
     --risk-very-high-fg: #fecaca;
     --risk-very-high-border: #f87171;
+
+    --risk-low-water-bg: #2e1065;
+    --risk-low-water-fg: #ddd6fe;
+    --risk-low-water-border: #8b5cf6;
 
     --info-bg: #082f49;
     --info-fg: #bae6fd;
@@ -157,6 +165,10 @@
   --risk-very-high-bg: #450a0a;
   --risk-very-high-fg: #fecaca;
   --risk-very-high-border: #f87171;
+
+  --risk-low-water-bg: #2e1065;
+  --risk-low-water-fg: #ddd6fe;
+  --risk-low-water-border: #8b5cf6;
 
   --info-bg: #082f49;
   --info-fg: #bae6fd;
