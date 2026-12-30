@@ -6,8 +6,24 @@ import type {
 import { parseFirmsUtcTimestamp } from './datetime.js';
 import { bearingDegrees, haversineDistanceKm, roundCoordinate } from './geo.js';
 
+export const MAX_FIRMS_CSV_BYTES = 5 * 1024 * 1024;
+export const MAX_FIRMS_ROWS = 15_000;
+export const MAX_FIRMS_FIELD_LENGTH = 32;
+
+export class FirmsCsvParseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'FirmsCsvParseError';
+  }
+}
+
+function sanitizeShortField(raw: string, fallback: string): string {
+  const cleaned = raw.trim().slice(0, MAX_FIRMS_FIELD_LENGTH);
+  return cleaned.length > 0 ? cleaned : fallback;
+}
+
 function normalizeSatelliteName(raw: string): string {
-  const token = raw.trim().toUpperCase();
+  const token = raw.trim().slice(0, MAX_FIRMS_FIELD_LENGTH).toUpperCase();
   if (token === 'N' || token === 'SNPP' || token === 'S-NPP') return 'SNPP';
   if (token === 'N20' || token === '1' || token === 'NOAA-20' || token === 'NOAA20') {
     return 'NOAA-20';
@@ -43,9 +59,17 @@ function parseOptionalNumber(raw: string | undefined): number | null {
 
 /**
  * Parsea de forma segura un CSV oficial de NASA FIRMS Area API (VIIRS 14 columnas / MODIS)
- * sin dependencias externas. Devuelve array vacío si el CSV solo contiene cabecera.
+ * sin dependencias externas. Valida cabecera obligatoria, tamaño y límite de filas;
+ * devuelve array vacío solo cuando el CSV trae cabecera válida sin detecciones.
  */
 export function parseFirmsCsv(csvText: string): FireHotspot[] {
+  const byteLength = new TextEncoder().encode(csvText).byteLength;
+  if (byteLength > MAX_FIRMS_CSV_BYTES) {
+    throw new FirmsCsvParseError(
+      `NASA FIRMS CSV excede el tamaño máximo permitido (${MAX_FIRMS_CSV_BYTES} bytes).`,
+    );
+  }
+
   const lines = csvText
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
@@ -53,12 +77,14 @@ export function parseFirmsCsv(csvText: string): FireHotspot[] {
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
 
-  if (lines.length < 2) {
-    return [];
+  if (lines.length === 0) {
+    throw new FirmsCsvParseError('Respuesta CSV vacía desde NASA FIRMS.');
   }
 
   const headerLine = lines[0];
-  if (!headerLine) return [];
+  if (!headerLine) {
+    throw new FirmsCsvParseError('Cabecera CSV ausente en respuesta de NASA FIRMS.');
+  }
   const headers = headerLine.split(',').map((h) => h.trim().toLowerCase());
   const indexOf = (name: string): number => headers.indexOf(name);
 
@@ -68,6 +94,12 @@ export function parseFirmsCsv(csvText: string): FireHotspot[] {
   const timeIdx = indexOf('acq_time');
 
   if (latIdx < 0 || lonIdx < 0 || dateIdx < 0 || timeIdx < 0) {
+    throw new FirmsCsvParseError(
+      'Cabecera CSV inválida de NASA FIRMS: faltan columnas obligatorias (latitude, longitude, acq_date, acq_time).',
+    );
+  }
+
+  if (lines.length < 2) {
     return [];
   }
 
@@ -79,8 +111,9 @@ export function parseFirmsCsv(csvText: string): FireHotspot[] {
   const dnIdx = indexOf('daynight');
 
   const results: FireHotspot[] = [];
+  const rowLimit = Math.min(lines.length, MAX_FIRMS_ROWS + 1);
 
-  for (let i = 1; i < lines.length; i += 1) {
+  for (let i = 1; i < rowLimit; i += 1) {
     const line = lines[i];
     if (!line) continue;
     const cols = line.split(',');
@@ -106,7 +139,7 @@ export function parseFirmsCsv(csvText: string): FireHotspot[] {
 
     const acqTimePadded = rawTime.replace(/\D/g, '').padStart(4, '0');
     const satellite = normalizeSatelliteName(satIdx >= 0 ? (cols[satIdx] ?? '') : 'VIIRS');
-    const instrument = (instIdx >= 0 ? cols[instIdx]?.trim() : '') || 'VIIRS';
+    const instrument = sanitizeShortField(instIdx >= 0 ? (cols[instIdx] ?? '') : '', 'VIIRS');
     const confidence = normalizeConfidence(confIdx >= 0 ? (cols[confIdx] ?? '') : 'l');
     const frpRaw = frpIdx >= 0 ? parseOptionalNumber(cols[frpIdx]) : null;
     const frpMw = frpRaw !== null && frpRaw >= 0 ? frpRaw : null;

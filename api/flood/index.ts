@@ -3,6 +3,7 @@ import { evaluateFloodRisk } from '../../shared/risk/floodRisk.js';
 import type { DataAttribution } from '../../shared/schemas/common.js';
 import { FloodRiskSnapshotSchema } from '../../shared/schemas/flood.js';
 import { fetchInaHydrologyCorridor } from '../_lib/adapters/inaHydrology.js';
+import { fetchMetNorwayCompact } from '../_lib/adapters/metNorway.js';
 import { fetchOpenMeteoFlood } from '../_lib/adapters/openMeteoFlood.js';
 import { fetchOpenMeteoForecast } from '../_lib/adapters/openMeteoForecast.js';
 import { readServerEnv, type RawEnvSource } from '../_lib/env.js';
@@ -32,7 +33,13 @@ export async function handleFloodRequest(
       fetchOpenMeteoForecast(coords.latitude, coords.longitude, {
         timeoutMs: env.upstreamTimeoutMs,
         fetchImpl,
-      }),
+      }).catch(() =>
+        fetchMetNorwayCompact(coords.latitude, coords.longitude, {
+          timeoutMs: env.upstreamTimeoutMs,
+          userAgent: env.metUserAgent,
+          fetchImpl,
+        }),
+      ),
     ]);
 
     const inaResult = inaOutcome.status === 'fulfilled' ? inaOutcome.value : null;

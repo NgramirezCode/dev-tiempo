@@ -25,7 +25,12 @@ import { fetchJsonWithResilience } from '../httpClient.js';
 
 const INA_L1_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutos en memoria por contenedor cálido
 
-const inaCircuitBreaker = new CircuitBreaker({
+const inaWfsCircuitBreaker = new CircuitBreaker({
+  failureThreshold: 3,
+  cooldownMs: 5 * 60 * 1000,
+});
+
+const inaA5CircuitBreaker = new CircuitBreaker({
   failureThreshold: 3,
   cooldownMs: 5 * 60 * 1000,
 });
@@ -34,6 +39,12 @@ interface CachedRawCorridor {
   readonly fetchedAt: string;
   readonly fetchedAtMs: number;
   readonly stationsRaw: readonly NormalizedStationCore[];
+}
+
+interface CachedA5Station {
+  readonly fetchedAt: string;
+  readonly fetchedAtMs: number;
+  readonly core: NormalizedStationCore;
 }
 
 interface NormalizedStationCore {
@@ -53,12 +64,59 @@ interface NormalizedStationCore {
 }
 
 let inaL1Cache: CachedRawCorridor | null = null;
+const inaA5L1Cache = new Map<number, CachedA5Station>();
 
 /** Reinicia el estado SRE en memoria (exclusivo para pruebas determinísticas). */
 export function resetInaHydrologyState(): void {
-  inaCircuitBreaker.reset();
+  inaWfsCircuitBreaker.reset();
+  inaA5CircuitBreaker.reset();
   inaL1Cache = null;
+  inaA5L1Cache.clear();
 }
+
+/** Inspección de estado del circuit breaker WFS para pruebas unitarias determinísticas. */
+export function getInaWfsCircuitState(nowMs: number = Date.now()) {
+  return inaWfsCircuitBreaker.getState(nowMs);
+}
+
+/**
+ * Preprocesamiento estricto para campos numéricos opcionales del WFS/API INA:
+ * convierte cadenas vacías ("", "   "), null o undefined en `null` en lugar de coercer "" -> 0.
+ */
+const OptionalStrictNumberSchema = z.preprocess((value) => {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed === '') return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : value;
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  return value;
+}, z.number().finite().nullable().optional());
+
+const RequiredStrictIntSchema = z.preprocess((value) => {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed === '') return undefined;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : value;
+  }
+  return value;
+}, z.number().int());
+
+const OptionalStrictIntSchema = z.preprocess((value) => {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed === '') return undefined;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : value;
+  }
+  return value;
+}, z.number().int().optional());
 
 const InaWfsFeatureSchema = z.object({
   geometry: z
@@ -68,20 +126,20 @@ const InaWfsFeatureSchema = z.object({
     .nullable()
     .optional(),
   properties: z.object({
-    unid: z.coerce.number().int(),
-    series_id: z.coerce.number().int().optional(),
+    unid: RequiredStrictIntSchema,
+    series_id: OptionalStrictIntSchema,
     nombre: z.string().optional(),
     tabla: z.string().optional(),
-    valor: z.coerce.number().nullable().optional(),
-    valor_precedente: z.coerce.number().nullable().optional(),
+    valor: OptionalStrictNumberSchema,
+    valor_precedente: OptionalStrictNumberSchema,
     fecha: z.string().nullable().optional(),
     timeend: z.string().nullable().optional(),
     tendencia: z.string().nullable().optional(),
     estado: z.string().nullable().optional(),
-    nivel_de_alerta: z.coerce.number().nullable().optional(),
-    nivel_de_evacuacion: z.coerce.number().nullable().optional(),
-    nivel_de_aguas_bajas: z.coerce.number().nullable().optional(),
-    cero_ign: z.coerce.number().nullable().optional(),
+    nivel_de_alerta: OptionalStrictNumberSchema,
+    nivel_de_evacuacion: OptionalStrictNumberSchema,
+    nivel_de_aguas_bajas: OptionalStrictNumberSchema,
+    cero_ign: OptionalStrictNumberSchema,
     timeseries: z.unknown().optional(),
   }),
 });
@@ -93,9 +151,9 @@ const InaWfsCollectionSchema = z.object({
 
 const InaA5ObservationSchema = z.array(
   z.object({
-    series_id: z.coerce.number().int().optional(),
+    series_id: OptionalStrictIntSchema,
     timestart: z.string(),
-    valor: z.coerce.number(),
+    valor: OptionalStrictNumberSchema,
   }),
 );
 
@@ -310,7 +368,7 @@ export function normalizeInaWfsCorridor(
 }
 
 /**
- * Fallback quirúrgico vía API `a5` para la estación de San Pedro (`series_id=38`) si WFS falla.
+ * Fallback quirúrgico vía API `a5` para la estación más cercana del catálogo (<= 35 km) si WFS falla.
  */
 export function normalizeInaA5SeriesObservations(
   rawPayload: unknown,
@@ -320,8 +378,13 @@ export function normalizeInaA5SeriesObservations(
   const parsed = InaA5ObservationSchema.safeParse(rawPayload);
   if (!parsed.success || parsed.data.length === 0) return null;
 
-  const sorted = [...parsed.data]
-    .filter((obs) => Number.isFinite(obs.valor) && !Number.isNaN(Date.parse(obs.timestart)))
+  const sorted = parsed.data
+    .filter(
+      (obs): obs is { series_id?: number; timestart: string; valor: number } =>
+        typeof obs.valor === 'number' &&
+        Number.isFinite(obs.valor) &&
+        !Number.isNaN(Date.parse(obs.timestart)),
+    )
     .sort((a, b) => Date.parse(a.timestart) - Date.parse(b.timestart));
 
   const latest = sorted[sorted.length - 1];
@@ -347,6 +410,7 @@ export function normalizeInaA5SeriesObservations(
   }
 
   const delta24hM = previousHeightM !== null ? roundCoordinate(heightM - previousHeightM, 2) : null;
+  const effectiveEvacM = catalog.evacuationLevelOverrideM ?? catalog.evacuationLevelM;
 
   return {
     catalog,
@@ -359,16 +423,33 @@ export function normalizeInaA5SeriesObservations(
       null,
       heightM,
       catalog.alertLevelM,
-      catalog.evacuationLevelM,
+      effectiveEvacM,
       catalog.lowWaterLevelM,
     ),
     alertLevelM: catalog.alertLevelM,
-    evacuationLevelM: catalog.evacuationLevelM,
+    evacuationLevelM: effectiveEvacM,
     lowWaterLevelM: catalog.lowWaterLevelM,
     zeroIgnM: catalog.zeroIgnM,
     observedAt,
     telemetryKind: 'pna_scale',
   };
+}
+
+function findNearestCatalogStation(
+  latitude: number,
+  longitude: number,
+  maxDistanceKm: number,
+): CorridorStationCatalogEntry | null {
+  let nearest: CorridorStationCatalogEntry | null = null;
+  let nearestDist = Infinity;
+  for (const station of PARANA_CORRIDOR_STATIONS) {
+    const dist = haversineDistanceKm(latitude, longitude, station.latitude, station.longitude);
+    if (dist <= maxDistanceKm && dist < nearestDist) {
+      nearest = station;
+      nearestDist = dist;
+    }
+  }
+  return nearest;
 }
 
 function projectCorridorForLocation(
@@ -535,112 +616,126 @@ export async function fetchInaHydrologyCorridor(
     return { feed, primaryStation: projected.primaryStation };
   }
 
-  if (!inaCircuitBreaker.canRequest(nowMs)) {
-    const feed = HydrologyCorridorFeedSchema.parse({
-      corridor: 'parana-inferior-delta',
-      enabled: true,
-      circuitOpen: true,
-      stations: [],
-      status: 'degraded',
-      attribution: buildInaAttribution(
-        nowIso,
-        nowIso,
-        'Circuit breaker SRE abierto temporalmente ante fallos previos del INA.',
-      ),
-      generatedAt: nowIso,
-    });
-    return { feed, primaryStation: null };
-  }
-
-  const cql = `unid IN (${PARANA_CORRIDOR_WFS_UNIDS.join(',')})`;
-  const params = new URLSearchParams({
-    service: 'WFS',
-    version: '1.0.0',
-    request: 'GetFeature',
-    typeName: 'public2:ultimas_alturas_con_timeseries',
-    outputFormat: 'application/json',
-    CQL_FILTER: cql,
-  });
-  const wfsUrl = `${OFFICIAL_URLS.inaWfsOws}?${params.toString()}`;
+  const wfsCanRequest = inaWfsCircuitBreaker.canRequest(nowMs);
+  const nearestEligibleCatalog = findNearestCatalogStation(
+    referenceLat,
+    referenceLon,
+    HYDROLOGY_V2_THRESHOLDS.maxPrimaryStationDistanceKm,
+  );
 
   let cores: NormalizedStationCore[] = [];
   let usedA5Fallback = false;
+  let fallbackStationName: string | null = null;
 
-  try {
-    const rawWfs = await fetchJsonWithResilience(wfsUrl, {
-      timeoutMs: env.inaTimeoutMs,
-      maxRetries: 1,
-      sourceName: 'INA SIyAH (WFS)',
-      headers: {
-        'User-Agent': env.metUserAgent,
-        Accept: 'application/json',
-      },
-      fetchImpl: options.fetchImpl,
+  if (wfsCanRequest) {
+    const cql = `unid IN (${PARANA_CORRIDOR_WFS_UNIDS.join(',')})`;
+    const params = new URLSearchParams({
+      service: 'WFS',
+      version: '1.0.0',
+      request: 'GetFeature',
+      typeName: 'public2:ultimas_alturas_con_timeseries',
+      outputFormat: 'application/json',
+      CQL_FILTER: cql,
     });
-    cores = normalizeInaWfsCorridor(rawWfs, nowIso);
-  } catch {
-    // Fallback acotado: si WFS falla y estamos cerca de San Pedro, consultar solo serie 38 en /a5
-    const sanPedroEntry = PARANA_CORRIDOR_STATIONS.find((s) => s.unid === 38);
-    if (sanPedroEntry) {
-      const distSp = haversineDistanceKm(
-        referenceLat,
-        referenceLon,
-        sanPedroEntry.latitude,
-        sanPedroEntry.longitude,
-      );
-      if (distSp <= HYDROLOGY_V2_THRESHOLDS.maxPrimaryStationDistanceKm) {
-        try {
-          const today = getTodayIsoDateAr(new Date(nowMs));
-          const start = shiftIsoDate(today, -3);
-          const end = shiftIsoDate(today, 1);
-          const a5Url = `${OFFICIAL_URLS.inaA5SeriesBase}/${sanPedroEntry.seriesId}/observaciones?timestart=${start}&timeend=${end}`;
-          const rawA5 = await fetchJsonWithResilience(a5Url, {
-            timeoutMs: env.inaTimeoutMs,
-            maxRetries: 0,
-            sourceName: 'INA SIyAH (API a5)',
-            headers: {
-              'User-Agent': env.metUserAgent,
-              Accept: 'application/json',
-            },
-            fetchImpl: options.fetchImpl,
-          });
-          const spCore = normalizeInaA5SeriesObservations(rawA5, sanPedroEntry, nowIso);
-          if (spCore) {
-            cores = [spCore];
-            usedA5Fallback = true;
-          }
-        } catch {
-          // Dejar que caiga en registro de fallo del circuit breaker
+    const wfsUrl = `${OFFICIAL_URLS.inaWfsOws}?${params.toString()}`;
+
+    try {
+      const rawWfs = await fetchJsonWithResilience(wfsUrl, {
+        timeoutMs: env.inaTimeoutMs,
+        maxRetries: 1,
+        sourceName: 'INA SIyAH (WFS)',
+        headers: {
+          'User-Agent': env.metUserAgent,
+          Accept: 'application/json',
+        },
+        fetchImpl: options.fetchImpl,
+      });
+      cores = normalizeInaWfsCorridor(rawWfs, nowIso);
+      if (cores.length > 0) {
+        inaWfsCircuitBreaker.recordSuccess();
+        if (useL1Cache) {
+          inaL1Cache = {
+            fetchedAt: nowIso,
+            fetchedAtMs: nowMs,
+            stationsRaw: cores,
+          };
         }
+      } else {
+        inaWfsCircuitBreaker.recordFailure(nowMs);
+      }
+    } catch {
+      // Registrar fallo en el breaker WFS de forma independiente del respaldo /a5
+      inaWfsCircuitBreaker.recordFailure(nowMs);
+    }
+  }
+
+  // Fallback puntual vía API /a5 para la estación más cercana (<= 35 km), con caché L1 y breaker propio
+  if (cores.length === 0 && nearestEligibleCatalog) {
+    const cachedA5 = useL1Cache ? inaA5L1Cache.get(nearestEligibleCatalog.unid) : undefined;
+    if (cachedA5 && nowMs - cachedA5.fetchedAtMs < INA_L1_CACHE_TTL_MS) {
+      cores = [cachedA5.core];
+      usedA5Fallback = true;
+      fallbackStationName = nearestEligibleCatalog.name;
+    } else if (inaA5CircuitBreaker.canRequest(nowMs)) {
+      try {
+        const today = getTodayIsoDateAr(new Date(nowMs));
+        const start = shiftIsoDate(today, -3);
+        const end = shiftIsoDate(today, 1);
+        const a5Url = `${OFFICIAL_URLS.inaA5SeriesBase}/${nearestEligibleCatalog.seriesId}/observaciones?timestart=${start}&timeend=${end}`;
+        const rawA5 = await fetchJsonWithResilience(a5Url, {
+          timeoutMs: env.inaTimeoutMs,
+          maxRetries: 0,
+          sourceName: 'INA SIyAH (API a5)',
+          headers: {
+            'User-Agent': env.metUserAgent,
+            Accept: 'application/json',
+          },
+          fetchImpl: options.fetchImpl,
+        });
+        const fallbackCore = normalizeInaA5SeriesObservations(
+          rawA5,
+          nearestEligibleCatalog,
+          nowIso,
+        );
+        if (fallbackCore) {
+          inaA5CircuitBreaker.recordSuccess();
+          if (useL1Cache) {
+            inaA5L1Cache.set(nearestEligibleCatalog.unid, {
+              fetchedAt: nowIso,
+              fetchedAtMs: nowMs,
+              core: fallbackCore,
+            });
+          }
+          cores = [fallbackCore];
+          usedA5Fallback = true;
+          fallbackStationName = nearestEligibleCatalog.name;
+        } else {
+          inaA5CircuitBreaker.recordFailure(nowMs);
+        }
+      } catch {
+        inaA5CircuitBreaker.recordFailure(nowMs);
       }
     }
   }
 
   if (cores.length === 0) {
-    inaCircuitBreaker.recordFailure(nowMs);
+    const wfsOpen = inaWfsCircuitBreaker.getState(nowMs) === 'open';
     const feed = HydrologyCorridorFeedSchema.parse({
       corridor: 'parana-inferior-delta',
       enabled: true,
-      circuitOpen: inaCircuitBreaker.getState(nowMs) === 'open',
+      circuitOpen: wfsOpen,
       stations: [],
       status: 'degraded',
       attribution: buildInaAttribution(
         nowIso,
         nowIso,
-        'INA SIyAH temporalmente no disponible; degradación automática a GloFAS.',
+        wfsOpen
+          ? 'Circuit breaker SRE abierto temporalmente ante fallos previos del INA.'
+          : 'INA SIyAH temporalmente no disponible; degradación automática a GloFAS.',
       ),
       generatedAt: nowIso,
     });
     return { feed, primaryStation: null };
-  }
-
-  inaCircuitBreaker.recordSuccess();
-  if (!usedA5Fallback && useL1Cache) {
-    inaL1Cache = {
-      fetchedAt: nowIso,
-      fetchedAtMs: nowMs,
-      stationsRaw: cores,
-    };
   }
 
   const projected = projectCorridorForLocation(cores, referenceLat, referenceLon, nowIso, nowMs);
@@ -650,13 +745,15 @@ export async function fetchInaHydrologyCorridor(
   const feed = HydrologyCorridorFeedSchema.parse({
     corridor: 'parana-inferior-delta',
     enabled: true,
-    circuitOpen: false,
+    circuitOpen: inaWfsCircuitBreaker.getState(nowMs) === 'open',
     stations: projected.stations,
     status: usedA5Fallback ? 'degraded' : 'ok',
     attribution: buildInaAttribution(
       nowIso,
       latestObs,
-      usedA5Fallback ? 'Respaldo puntual INA API a5 (San Pedro).' : undefined,
+      usedA5Fallback
+        ? `Respaldo puntual INA API a5 (${fallbackStationName ?? 'estación cercana'}).`
+        : undefined,
     ),
     generatedAt: nowIso,
   });

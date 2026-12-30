@@ -29,7 +29,7 @@ export const CACHE_POLICIES = {
   },
   geocode: {
     sMaxAgeSeconds: 86400, // 24 horas
-    staleWhileRevalidateSeconds: 86400, // 24 horas
+    staleWhileRevalidateSeconds: 0,
   },
 } as const satisfies Record<string, CachePolicy>;
 

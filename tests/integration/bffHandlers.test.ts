@@ -317,6 +317,99 @@ describe('Integración de endpoints BFF (/api/*)', () => {
     expect(body.nearbyCounts.within15kmReliable).toBeGreaterThanOrEqual(2);
   });
 
+  it('AUD-09: GET /api/wildfire degradado (FIRMS 503 o 400 Invalid MAP_KEY.) emite Cache-Control: no-store para no envenenar el CDN', async () => {
+    const secretKey = 'INVALID_OR_FAILING_KEY_999999';
+    for (const firmsResFactory of [
+      () => new Response('Service Unavailable', { status: 503 }),
+      () => new Response('Invalid MAP_KEY.', { status: 400 }),
+    ]) {
+      const mockFetch = vi.fn<typeof fetch>(async (input) => {
+        const url = String(input);
+        if (url.includes('firms.modaps.eosdis.nasa.gov')) return firmsResFactory();
+        if (url.includes('api.open-meteo.com/v1/forecast')) {
+          return jsonRes(buildOpenMeteoForecastFixture());
+        }
+        if (url.includes('air-quality-api.open-meteo.com')) {
+          return jsonRes(buildAirQualityFixture());
+        }
+        return new Response('Not Found', { status: 404 });
+      });
+
+      const req = new Request('http://localhost/api/wildfire?lat=-33.68&lon=-59.67&days=2');
+      const res = await handleWildfireRequest(
+        req,
+        { FIRMS_MAP_KEY: secretKey, UPSTREAM_TIMEOUT_MS: '1500' },
+        mockFetch,
+      );
+
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      const rawText = await res.text();
+      expect(rawText).not.toContain(secretKey);
+      const body = JSON.parse(rawText);
+      expect(body.status).toBe('degraded');
+      expect(body.hotspotSubIndex).toBeNull();
+    }
+  });
+
+  it('AUD-26: GET /api/flood activa fallback a MET Norway cuando cae Open-Meteo Forecast y conserva lluvia/sudestada', async () => {
+    resetInaHydrologyState();
+    const metSudestadaPayload = {
+      properties: {
+        meta: { updated_at: '2026-12-30T12:00:00Z' },
+        timeseries: Array.from({ length: 6 }, (_, i) => ({
+          time: `2026-12-30T${String(12 + i).padStart(2, '0')}:00:00Z`,
+          data: {
+            instant: {
+              details: {
+                air_temperature: 21,
+                relative_humidity: 70,
+                wind_speed: 10.5, // ~37.8 km/h
+                wind_from_direction: 160, // SSE (sudestada)
+              },
+            },
+            next_1_hours: {
+              summary: { symbol_code: 'heavyrain' },
+              details: { precipitation_amount: 10 },
+            },
+          },
+        })),
+      },
+    };
+
+    const mockFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('alerta.ina.gob.ar/geoserver/ows')) {
+        return jsonRes(buildInaWfsCorridorFixture());
+      }
+      if (url.includes('flood-api.open-meteo.com')) {
+        return jsonRes(buildFloodFixture('normal', '2026-12-30'));
+      }
+      if (url.includes('api.open-meteo.com/v1/forecast')) {
+        return new Response('Service Unavailable', { status: 503 });
+      }
+      if (url.includes('api.met.no/weatherapi/locationforecast/2.0/compact')) {
+        return jsonRes(metSudestadaPayload);
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
+    const req = new Request('http://localhost/api/flood?lat=-33.68&lon=-59.67');
+    const res = await handleFloodRequest(
+      req,
+      { HYDROLOGY_INA_ENABLED: 'true', UPSTREAM_TIMEOUT_MS: '1500' },
+      mockFetch,
+    );
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.pluvialMetrics.rain24hMm).toBe(60);
+    expect(body.sudestadaMetrics.active).toBe(true);
+    expect(
+      body.attributions.some((a: { sourceId: string }) => a.sourceId === 'met-norway-compact'),
+    ).toBe(true);
+  });
+
   it('GET /api/geocode prioriza Buenos Aires sobre otras provincias y cachea 24 h', async () => {
     const mockFetch = vi.fn<typeof fetch>(async () => jsonRes(OPEN_METEO_GEOCODE_SAN_PEDRO));
     const req = new Request('http://localhost/api/geocode?q=San%20Pedro');

@@ -66,6 +66,16 @@ function nonNegativeOrNull(value: number | null | undefined): number | null {
   return Math.max(0, value);
 }
 
+function clampOrNull(value: number | null | undefined, min: number, max: number): number | null {
+  if (value === null || value === undefined || !Number.isFinite(value)) return null;
+  return Math.min(max, Math.max(min, value));
+}
+
+function normalizeDegreesOrNull(value: number | null | undefined): number | null {
+  if (value === null || value === undefined || !Number.isFinite(value)) return null;
+  return roundCoordinate(((value % 360) + 360) % 360, 1);
+}
+
 function sumNullableSlice(values: readonly (number | null)[]): number | null {
   const valid = values.filter((v): v is number => v !== null && Number.isFinite(v));
   if (valid.length === 0) return null;
@@ -122,12 +132,12 @@ export function normalizeOpenMeteoForecast(
     hourly.push({
       time: normalizeOpenMeteoLocalTimestamp(rawTime, utcOffset),
       temperatureC: data.hourly?.temperature_2m?.[i] ?? null,
-      relativeHumidityPct: nonNegativeOrNull(data.hourly?.relative_humidity_2m?.[i]),
-      precipitationProbabilityPct: nonNegativeOrNull(data.hourly?.precipitation_probability?.[i]),
+      relativeHumidityPct: clampOrNull(data.hourly?.relative_humidity_2m?.[i], 0, 100),
+      precipitationProbabilityPct: clampOrNull(data.hourly?.precipitation_probability?.[i], 0, 100),
       precipitationMm: nonNegativeOrNull(data.hourly?.precipitation?.[i]),
       windSpeedKmh: nonNegativeOrNull(data.hourly?.wind_speed_10m?.[i]),
       windGustsKmh: nonNegativeOrNull(data.hourly?.wind_gusts_10m?.[i]),
-      windDirectionDeg: nonNegativeOrNull(data.hourly?.wind_direction_10m?.[i]),
+      windDirectionDeg: normalizeDegreesOrNull(data.hourly?.wind_direction_10m?.[i]),
       weatherCode:
         data.hourly?.weather_code?.[i] !== null && data.hourly?.weather_code?.[i] !== undefined
           ? Math.round(data.hourly.weather_code[i] as number)
@@ -160,8 +170,10 @@ export function normalizeOpenMeteoForecast(
       temperatureMaxC: data.daily?.temperature_2m_max?.[i] ?? null,
       temperatureMinC: data.daily?.temperature_2m_min?.[i] ?? null,
       precipitationSumMm: nonNegativeOrNull(data.daily?.precipitation_sum?.[i]),
-      precipitationProbabilityMaxPct: nonNegativeOrNull(
+      precipitationProbabilityMaxPct: clampOrNull(
         data.daily?.precipitation_probability_max?.[i],
+        0,
+        100,
       ),
       windSpeedMaxKmh: nonNegativeOrNull(data.daily?.wind_speed_10m_max?.[i]),
       windGustsMaxKmh: nonNegativeOrNull(data.daily?.wind_gusts_10m_max?.[i]),
@@ -224,7 +236,7 @@ export function normalizeOpenMeteoForecast(
   };
 
   const meta = SOURCE_CATALOG['open-meteo-forecast'];
-  return WeatherSnapshotSchema.parse({
+  const validated = WeatherSnapshotSchema.safeParse({
     location: {
       latitude,
       longitude,
@@ -235,10 +247,10 @@ export function normalizeOpenMeteoForecast(
       time: currentIso,
       temperatureC: data.current.temperature_2m,
       apparentTemperatureC: data.current.apparent_temperature ?? null,
-      relativeHumidityPct: nonNegativeOrNull(data.current.relative_humidity_2m),
+      relativeHumidityPct: clampOrNull(data.current.relative_humidity_2m, 0, 100),
       precipitationMm: nonNegativeOrNull(data.current.precipitation),
       windSpeedKmh: nonNegativeOrNull(data.current.wind_speed_10m),
-      windDirectionDeg: nonNegativeOrNull(data.current.wind_direction_10m),
+      windDirectionDeg: normalizeDegreesOrNull(data.current.wind_direction_10m),
       windGustsKmh: nonNegativeOrNull(data.current.wind_gusts_10m),
       weatherCode,
       conditionLabelEs: describeWmoCode(weatherCode).labelEs,
@@ -261,6 +273,19 @@ export function normalizeOpenMeteoForecast(
     },
     generatedAt: fetchedAt,
   });
+
+  if (!validated.success) {
+    throw new BffError({
+      code: 'UPSTREAM_INVALID_PAYLOAD',
+      message: 'Normalized Open-Meteo Forecast snapshot failed schema validation',
+      userMessage: 'Los datos de Open-Meteo Forecast contienen valores fuera de rango.',
+      httpStatus: 502,
+      retryable: true,
+      source: 'open-meteo-forecast',
+    });
+  }
+
+  return validated.data;
 }
 
 export async function fetchOpenMeteoForecast(

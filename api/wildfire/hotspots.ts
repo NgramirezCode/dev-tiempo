@@ -41,10 +41,17 @@ export async function handleWildfireHotspotsRequest(
       env.firmsMapKey,
     );
 
+    const isMissingConfig = feed.configStatus === 'MISSING_CONFIG';
+    const cachePolicy = isMissingConfig
+      ? null
+      : feed.status === 'degraded'
+        ? { sMaxAgeSeconds: 60, staleWhileRevalidateSeconds: 0 }
+        : CACHE_POLICIES.wildfire;
+
     return createJsonResponse(request, feed, {
       status: 200,
-      cachePolicy: feed.configStatus === 'OK' ? CACHE_POLICIES.wildfire : null,
-      noStore: feed.configStatus === 'MISSING_CONFIG',
+      cachePolicy,
+      noStore: isMissingConfig,
       env,
     });
   } catch (err) {

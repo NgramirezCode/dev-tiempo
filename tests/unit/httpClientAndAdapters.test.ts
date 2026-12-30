@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { normalizeMetNorwayCompact } from '../../api/_lib/adapters/metNorway';
+import {
+  fetchMetNorwayCompact,
+  normalizeMetNorwayCompact,
+  resetMetNorwayCache,
+} from '../../api/_lib/adapters/metNorway';
 import { fetchNasaFirmsPbaFeed } from '../../api/_lib/adapters/nasaFirms';
 import { normalizeOpenMeteoAirQuality } from '../../api/_lib/adapters/openMeteoAirQuality';
 import { normalizeOpenMeteoFlood } from '../../api/_lib/adapters/openMeteoFlood';
@@ -202,6 +206,33 @@ describe('Cliente HTTP resiliente (api/_lib/httpClient.ts)', () => {
     });
     expect(csv).toBe('a,b\n1,2');
     expect(capturedAccept).toContain('text/csv');
+
+    // AUD-23: rechaza respuesta de texto que excede maxBytes (por Content-Length y por stream)
+    const oversizedHeaderFetch = vi.fn<typeof fetch>(
+      async () =>
+        new Response('small', {
+          status: 200,
+          headers: { 'Content-Length': '9999999' },
+        }),
+    );
+    await expect(
+      fetchTextWithResilience('https://example.test/huge-header', {
+        sourceName: 'CsvUpstream',
+        fetchImpl: oversizedHeaderFetch,
+        maxBytes: 1024,
+      }),
+    ).rejects.toMatchObject({ code: 'UPSTREAM_INVALID_PAYLOAD', httpStatus: 502 });
+
+    const oversizedBodyFetch = vi.fn<typeof fetch>(
+      async () => new Response('x'.repeat(2048), { status: 200 }),
+    );
+    await expect(
+      fetchTextWithResilience('https://example.test/huge-body', {
+        sourceName: 'CsvUpstream',
+        fetchImpl: oversizedBodyFetch,
+        maxBytes: 512,
+      }),
+    ).rejects.toMatchObject({ code: 'UPSTREAM_INVALID_PAYLOAD', httpStatus: 502 });
   });
 });
 
@@ -282,6 +313,191 @@ describe('Normalizadores y adaptadores upstream (casos borde y payloads malforma
     expect(nightSnapshot.current.windSpeedKmh).toBeNull();
     expect(nightSnapshot.current.precipitationMm).toBeNull();
     expect(nightSnapshot.attribution.isFallback).toBe(true);
+  });
+
+  it('AUD-08: MET Norway acumula next_6_hours en días 3-7 sin doble conteo, infiere isDay nocturno en símbolos neutros y respeta Expires/If-Modified-Since', async () => {
+    resetMetNorwayCache();
+    const transitionPayload = {
+      properties: {
+        meta: { updated_at: '2026-12-30T03:00:00Z' },
+        timeseries: [
+          {
+            time: '2026-12-30T03:00:00Z', // 00:00 ART (noche) con símbolo neutro "cloudy"
+            data: {
+              instant: {
+                details: {
+                  air_temperature: 20,
+                  relative_humidity: 105, // clamp a 100
+                  wind_from_direction: 375, // normalizado a 15
+                  wind_speed: 4,
+                },
+              },
+              next_1_hours: {
+                summary: { symbol_code: 'cloudy' },
+                details: { precipitation_amount: 1.5 },
+              },
+              next_6_hours: {
+                summary: { symbol_code: 'cloudy' },
+                details: { precipitation_amount: 9.0 }, // NO debe sumarse dos veces cuando existe next_1_hours
+              },
+            },
+          },
+          {
+            time: '2026-12-30T04:00:00Z',
+            data: {
+              instant: { details: { air_temperature: 19, wind_speed: 4 } },
+              next_1_hours: {
+                summary: { symbol_code: 'rain' },
+                details: { precipitation_amount: 2.5 },
+              },
+            },
+          },
+          {
+            // Paso día 4 únicamente con next_6_hours (sin next_1_hours)
+            time: '2027-01-03T12:00:00Z',
+            data: {
+              instant: { details: { air_temperature: 24, wind_speed: 5 } },
+              next_6_hours: {
+                summary: { symbol_code: 'heavyrainshowers_day' },
+                details: { precipitation_amount: 18.4 },
+              },
+            },
+          },
+        ],
+      },
+    };
+
+    const normalized = normalizeMetNorwayCompact(
+      transitionPayload,
+      -33.68,
+      -59.67,
+      '2026-12-30T03:05:00Z',
+    );
+    expect(normalized.current.isDay).toBe(false);
+    expect(normalized.current.relativeHumidityPct).toBe(100);
+    expect(normalized.current.windDirectionDeg).toBe(15);
+    expect(normalized.precipitationSummary.next24hMm).toBe(4.0);
+    const dayJan3 = normalized.daily.find((d) => d.date === '2027-01-03');
+    expect(dayJan3?.precipitationSumMm).toBe(18.4);
+
+    // Respeto de Expires y revalidación condicional If-Modified-Since -> 304 Not Modified
+    const t0 = Date.parse('2026-12-30T15:00:00Z');
+    const expires1 = new Date(t0 + 30 * 60_000).toUTCString();
+    const expires2 = new Date(t0 + 60 * 60_000).toUTCString();
+    const lastMod = 'Wed, 30 Dec 2026 14:45:00 GMT';
+    let capturedIms: string | null = null;
+
+    const metFetch = vi.fn<typeof fetch>(async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      capturedIms = headers.get('if-modified-since');
+      if (capturedIms === lastMod) {
+        return new Response(null, {
+          status: 304,
+          headers: { Expires: expires2, 'Last-Modified': lastMod },
+        });
+      }
+      return new Response(JSON.stringify(transitionPayload), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          Expires: expires1,
+          'Last-Modified': lastMod,
+        },
+      });
+    });
+
+    const firstSnap = await fetchMetNorwayCompact(-33.68, -59.67, {
+      timeoutMs: 2000,
+      userAgent: 'AlertaClimaTest/0.4.3',
+      fetchImpl: metFetch,
+      nowMs: t0,
+    });
+    expect(metFetch).toHaveBeenCalledTimes(1);
+
+    // Antes de Expires -> devuelve caché L1 sin pedir red
+    const cachedSnap = await fetchMetNorwayCompact(-33.68, -59.67, {
+      timeoutMs: 2000,
+      userAgent: 'AlertaClimaTest/0.4.3',
+      fetchImpl: metFetch,
+      nowMs: t0 + 10 * 60_000,
+    });
+    expect(metFetch).toHaveBeenCalledTimes(1);
+    expect(cachedSnap.current.temperatureC).toBe(firstSnap.current.temperatureC);
+
+    // Tras vencer Expires -> envía If-Modified-Since y reutiliza snapshot ante 304
+    const revalidatedSnap = await fetchMetNorwayCompact(-33.68, -59.67, {
+      timeoutMs: 2000,
+      userAgent: 'AlertaClimaTest/0.4.3',
+      fetchImpl: metFetch,
+      nowMs: t0 + 35 * 60_000,
+    });
+    expect(metFetch).toHaveBeenCalledTimes(2);
+    expect(capturedIms).toBe(lastMod);
+    expect(revalidatedSnap.current.temperatureC).toBe(firstSnap.current.temperatureC);
+    resetMetNorwayCache();
+  });
+
+  it('AUD-10 y AUD-11: Open-Meteo Forecast hace clamp de RH/precipProb/windDir y Air Quality inicia en currentHourIdx', () => {
+    const clampedWeather = normalizeOpenMeteoForecast(
+      {
+        latitude: -33.68,
+        longitude: -59.67,
+        utc_offset_seconds: -10800,
+        current: {
+          time: '2026-12-30T15:00',
+          temperature_2m: 24,
+          relative_humidity_2m: 101,
+          wind_direction_10m: 365,
+          wind_speed_10m: 18,
+          is_day: 1,
+        },
+        hourly: {
+          time: ['2026-12-30T15:00'],
+          temperature_2m: [24],
+          relative_humidity_2m: [104],
+          precipitation_probability: [-5],
+          precipitation: [0],
+          wind_speed_10m: [18],
+          wind_direction_10m: [725],
+          weather_code: [1],
+        },
+        daily: {
+          time: ['2026-12-30'],
+          precipitation_probability_max: [115],
+        },
+      },
+      -33.68,
+      -59.67,
+    );
+    expect(clampedWeather.current.relativeHumidityPct).toBe(100);
+    expect(clampedWeather.current.windDirectionDeg).toBe(5);
+    expect(clampedWeather.hourly[0]?.relativeHumidityPct).toBe(100);
+    expect(clampedWeather.hourly[0]?.precipitationProbabilityPct).toBe(0);
+    expect(clampedWeather.hourly[0]?.windDirectionDeg).toBe(5);
+    expect(clampedWeather.daily[0]?.precipitationProbabilityMaxPct).toBe(100);
+
+    const aq = normalizeOpenMeteoAirQuality(
+      {
+        latitude: -33.68,
+        longitude: -59.67,
+        utc_offset_seconds: -10800,
+        current: {
+          time: '2026-12-30T15:00',
+          pm2_5: 8.2,
+          us_aqi: 34,
+        },
+        hourly: {
+          time: ['2026-12-30T00:00', '2026-12-30T14:00', '2026-12-30T15:00', '2026-12-30T16:00'],
+          pm2_5: [5, 7, 8.2, 9.1],
+          us_aqi: [20, 30, 34, 38],
+        },
+      },
+      -33.68,
+      -59.67,
+    );
+    expect(aq.hourly).toHaveLength(2);
+    expect(aq.hourly[0]?.time).toBe('2026-12-30T15:00:00-03:00');
+    expect(aq.hourly[1]?.time).toBe('2026-12-30T16:00:00-03:00');
   });
 
   it('normaliza Open-Meteo Flood con ventana corta sin historial pasado y Open-Meteo Geocode vacío', () => {
@@ -398,9 +614,9 @@ describe('Seguridad en errores, CORS, headers y redacción de secretos (api/_lib
       },
     );
     expect(jsonRes.headers.get('x-custom')).toBe('1');
-    expect(
-      buildCacheControlHeader({ sMaxAgeSeconds: 86400, staleWhileRevalidateSeconds: 86400 }),
-    ).toBe('public, max-age=0, s-maxage=86400');
+    expect(buildCacheControlHeader({ sMaxAgeSeconds: 86400, staleWhileRevalidateSeconds: 0 })).toBe(
+      'public, max-age=0, s-maxage=86400',
+    );
     expect(
       buildCacheControlHeader({ sMaxAgeSeconds: 1800, staleWhileRevalidateSeconds: 7200 }),
     ).toBe('public, max-age=0, s-maxage=1800, stale-while-revalidate=7200');

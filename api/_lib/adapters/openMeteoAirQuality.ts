@@ -66,8 +66,18 @@ export function normalizeOpenMeteoAirQuality(
   const classification = classifyAirQuality(usAqi, pm25);
 
   const hourlyTimes = data.hourly?.time ?? [];
+  const currentHourPrefix = data.current.time.slice(0, 13);
+  let currentHourIdx = hourlyTimes.findIndex((t) => t.startsWith(currentHourPrefix));
+  if (currentHourIdx < 0) {
+    currentHourIdx = hourlyTimes.findIndex((t) => t >= data.current.time);
+  }
+  if (currentHourIdx < 0) {
+    currentHourIdx = 0;
+  }
+
   const hourly: AirQualityHourlyPoint[] = [];
-  for (let i = 0; i < Math.min(48, hourlyTimes.length); i += 1) {
+  const hourlyEnd = Math.min(hourlyTimes.length, currentHourIdx + 48);
+  for (let i = currentHourIdx; i < hourlyEnd; i += 1) {
     const rawTime = hourlyTimes[i];
     if (!rawTime) continue;
     hourly.push({
@@ -78,7 +88,7 @@ export function normalizeOpenMeteoAirQuality(
   }
 
   const meta = SOURCE_CATALOG['open-meteo-air-quality'];
-  return AirQualitySnapshotSchema.parse({
+  const validated = AirQualitySnapshotSchema.safeParse({
     location: {
       latitude,
       longitude,
@@ -109,6 +119,19 @@ export function normalizeOpenMeteoAirQuality(
     },
     generatedAt: fetchedAt,
   });
+
+  if (!validated.success) {
+    throw new BffError({
+      code: 'UPSTREAM_INVALID_PAYLOAD',
+      message: 'Normalized Open-Meteo Air Quality snapshot failed schema validation',
+      userMessage: 'Los datos de calidad del aire (CAMS) contienen valores fuera de rango.',
+      httpStatus: 502,
+      retryable: true,
+      source: 'open-meteo-air-quality',
+    });
+  }
+
+  return validated.data;
 }
 
 export async function fetchOpenMeteoAirQuality(

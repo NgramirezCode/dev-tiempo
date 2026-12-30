@@ -11,7 +11,7 @@ export function buildSecurityHeaders(): Record<string, string> {
 }
 
 export function buildCacheControlHeader(policy: CachePolicy): string {
-  if (policy.staleWhileRevalidateSeconds <= 0 || policy.sMaxAgeSeconds === 86400) {
+  if (policy.staleWhileRevalidateSeconds <= 0) {
     return `public, max-age=0, s-maxage=${policy.sMaxAgeSeconds}`;
   }
   return `public, max-age=0, s-maxage=${policy.sMaxAgeSeconds}, stale-while-revalidate=${policy.staleWhileRevalidateSeconds}`;

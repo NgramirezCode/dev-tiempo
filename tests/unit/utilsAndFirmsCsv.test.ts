@@ -9,7 +9,15 @@ import {
   parseFirmsUtcTimestamp,
   shiftIsoDate,
 } from '@shared/risk/datetime';
-import { deduplicateHotspots, hotspotsToGeoJson, parseFirmsCsv } from '@shared/risk/firmsCsv';
+import {
+  deduplicateHotspots,
+  FirmsCsvParseError,
+  hotspotsToGeoJson,
+  MAX_FIRMS_CSV_BYTES,
+  MAX_FIRMS_FIELD_LENGTH,
+  MAX_FIRMS_ROWS,
+  parseFirmsCsv,
+} from '@shared/risk/firmsCsv';
 import {
   bearingDegrees,
   bearingToCardinalEs,
@@ -194,8 +202,30 @@ describe('Utilidades de unidades, geografía, husos horarios y CSV NASA FIRMS', 
       categoryLabelEs: 'Sin dato',
     });
 
-    // CSV con cabeceras faltantes, MODIS numérico, satélites N21/Terra/Aqua y filas inválidas
-    expect(parseFirmsCsv('foo,bar\n1,2')).toEqual([]);
+    // AUD-23: CSV sin cabecera obligatoria, mensaje de error FIRMS o HTML debe lanzar FirmsCsvParseError
+    expect(() => parseFirmsCsv('foo,bar\n1,2')).toThrow(FirmsCsvParseError);
+    expect(() => parseFirmsCsv('Invalid MAP_KEY.')).toThrow(FirmsCsvParseError);
+    expect(() => parseFirmsCsv('<html><body>Maintenance</body></html>')).toThrow(
+      FirmsCsvParseError,
+    );
+    expect(() => parseFirmsCsv('')).toThrow(FirmsCsvParseError);
+
+    // AUD-23: truncado seguro de campos largos y límite de tamaño/filas
+    const longFieldCsv = [
+      'latitude,longitude,acq_date,acq_time,satellite,instrument,confidence',
+      `-33.60,-59.60,2026-12-29,1200,${'S'.repeat(80)},${'I'.repeat(80)},h`,
+    ].join('\n');
+    const parsedLong = parseFirmsCsv(longFieldCsv);
+    expect(parsedLong).toHaveLength(1);
+    expect(parsedLong[0]!.satellite.length).toBeLessThanOrEqual(MAX_FIRMS_FIELD_LENGTH);
+    expect(parsedLong[0]!.instrument.length).toBeLessThanOrEqual(MAX_FIRMS_FIELD_LENGTH);
+
+    const oversizedCsv =
+      'latitude,longitude,acq_date,acq_time\n' + '0'.repeat(MAX_FIRMS_CSV_BYTES + 16);
+    expect(() => parseFirmsCsv(oversizedCsv)).toThrow(FirmsCsvParseError);
+    expect(MAX_FIRMS_ROWS).toBe(15_000);
+
+    // CSV con MODIS numérico, satélites N21/Terra/Aqua y filas inválidas
     const mixedCsv = [
       'latitude,longitude,brightness,acq_date,acq_time,satellite,instrument,confidence,frp,daynight',
       '-33.60,-59.60,330,2026-12-29,1200,N21,VIIRS,85,22.5,D',

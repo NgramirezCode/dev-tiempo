@@ -13,6 +13,7 @@ import type { HourlyWeatherPoint } from '@shared/schemas/weather';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   fetchInaHydrologyCorridor,
+  getInaWfsCircuitState,
   normalizeInaA5SeriesObservations,
   normalizeInaWfsCorridor,
   resetInaHydrologyState,
@@ -198,6 +199,119 @@ describe('Adaptador INA SIyAH (api/_lib/adapters/inaHydrology.ts)', () => {
     });
     expect(fourth.feed.circuitOpen).toBe(true);
     expect(failFetch.mock.calls.length).toBe(callsBeforeOpen);
+  });
+
+  it('AUD-07: trata cadenas vacías y espacios en campos numéricos INA como null (nunca como 0 m ni falsa Evacuación)', () => {
+    const rawWithEmptyStrings = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: {
+            unid: 38,
+            series_id: 38,
+            nombre: 'San Pedro',
+            valor: '2.00',
+            valor_precedente: '   ',
+            fecha: '2026-12-30T12:00:00Z',
+            tendencia: 'estacionario',
+            estado: 'normal',
+            nivel_de_alerta: '',
+            nivel_de_evacuacion: '   ',
+            nivel_de_aguas_bajas: '',
+            cero_ign: '',
+          },
+        },
+        {
+          type: 'Feature',
+          properties: {
+            unid: 39,
+            series_id: 39,
+            nombre: 'Baradero',
+            valor: '',
+            fecha: '2026-12-30T12:00:00Z',
+          },
+        },
+      ],
+    };
+
+    const cores = normalizeInaWfsCorridor(rawWithEmptyStrings, '2026-12-30T15:00:00Z');
+    // Baradero con valor "" se descarta en vez de convertirse en 0 m
+    expect(cores.find((c) => c.catalog.unid === 39)).toBeUndefined();
+
+    // San Pedro con nivel_de_alerta="" y nivel_de_evacuacion="   " cae al catálogo (3,40 / 3,60 m), nunca a 0 -> Normal
+    const sp = cores.find((c) => c.catalog.unid === 38);
+    expect(sp).toBeDefined();
+    expect(sp?.heightM).toBe(2.0);
+    expect(sp?.previousHeightM).toBeNull();
+    expect(sp?.alertLevelM).toBe(3.4);
+    expect(sp?.evacuationLevelM).toBe(3.6);
+    expect(sp?.officialStatus).toBe('normal');
+
+    // /a5 también descarta observaciones con valor vacío
+    const spCatalog = PARANA_CORRIDOR_STATIONS.find((s) => s.unid === 38)!;
+    const a5Core = normalizeInaA5SeriesObservations(
+      [
+        { series_id: 38, timestart: '2026-12-29T12:00:00Z', valor: '' },
+        { series_id: 38, timestart: '2026-12-30T12:00:00Z', valor: '2.15' },
+      ],
+      spCatalog,
+    );
+    expect(a5Core?.heightM).toBe(2.15);
+    expect(a5Core?.previousHeightM).toBeNull();
+  });
+
+  it('AUD-27: ante fallo WFS en Rosario/Zárate usa respaldo /a5 de esa estación y no resetea el circuit breaker WFS', async () => {
+    const env = readServerEnv({ HYDROLOGY_INA_ENABLED: 'true', INA_TIMEOUT_MS: '1000' });
+    let wfsCalls = 0;
+    const a5SeriesCalled: string[] = [];
+
+    const mockFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('/geoserver/ows')) {
+        wfsCalls += 1;
+        return new Response('WFS Down', { status: 503 });
+      }
+      if (url.includes('/a5/obs/puntual/series/')) {
+        a5SeriesCalled.push(url);
+        return new Response(
+          JSON.stringify([
+            { timestart: '2026-12-29T12:00:00Z', valor: 4.1 },
+            { timestart: '2026-12-30T12:00:00Z', valor: 4.25 },
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
+    const now = Date.parse('2026-12-30T15:00:00Z');
+    // Rosario está a ~0 km de estación unid 34 (series_id 34) y lejos de San Pedro (unid 38)
+    for (let i = 0; i < 3; i += 1) {
+      const res = await fetchInaHydrologyCorridor(-32.95, -60.63, env, {
+        fetchImpl: mockFetch,
+        nowMs: now + i * 1000,
+      });
+      expect(res.feed.status).toBe('degraded');
+      expect(res.primaryStation?.name).toBe('Rosario');
+      expect(res.primaryStation?.heightM).toBe(4.25);
+    }
+
+    // Todos los llamados /a5 apuntaron a serie 34 (Rosario), no a 38 (San Pedro)
+    expect(a5SeriesCalled.length).toBe(3);
+    expect(a5SeriesCalled.every((u) => u.includes('/series/34/observaciones'))).toBe(true);
+
+    // El breaker WFS debe estar OPEN tras 3 fallos WFS (el éxito de /a5 NO lo reseteó)
+    expect(getInaWfsCircuitState(now + 5000)).toBe('open');
+    const wfsCallsAfterOpen = wfsCalls;
+
+    const fourth = await fetchInaHydrologyCorridor(-32.95, -60.63, env, {
+      fetchImpl: mockFetch,
+      nowMs: now + 6000,
+    });
+    expect(wfsCalls).toBe(wfsCallsAfterOpen); // No volvió a golpear WFS
+    expect(fourth.primaryStation?.name).toBe('Rosario');
+    expect(fourth.feed.circuitOpen).toBe(true);
   });
 });
 

@@ -19,7 +19,7 @@ export interface ServerEnv {
 }
 
 const FALLBACK_MET_USER_AGENT =
-  'AlertaClima/0.3.0 (https://github.com/dev-tiempo/dev-tiempo; contacto@alertaclima.local)';
+  'AlertaClima/0.4.3 (https://github.com/dev-tiempo/dev-tiempo; contacto@alertaclima.local)';
 
 function getDefaultRawEnv(): RawEnvSource {
   if (typeof process !== 'undefined' && process.env) {

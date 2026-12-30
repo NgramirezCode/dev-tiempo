@@ -2,7 +2,9 @@ import { PBA_BBOX_CSV } from '../../../shared/constants/geography.js';
 import { OFFICIAL_URLS, SOURCE_CATALOG } from '../../../shared/constants/sources.js';
 import {
   deduplicateHotspots,
+  FirmsCsvParseError,
   hotspotsToGeoJson,
+  MAX_FIRMS_CSV_BYTES,
   parseFirmsCsv,
 } from '../../../shared/risk/firmsCsv.js';
 import {
@@ -60,9 +62,24 @@ export async function fetchNasaFirmsPbaFeed(
         sourceName: `NASA FIRMS (${source})`,
         fetchImpl: options.fetchImpl,
         secretToRedact: env.firmsMapKey,
+        maxBytes: MAX_FIRMS_CSV_BYTES,
       });
 
-      return parseFirmsCsv(csvText);
+      try {
+        return parseFirmsCsv(csvText);
+      } catch (parseErr) {
+        if (parseErr instanceof FirmsCsvParseError) {
+          throw new BffError({
+            code: 'UPSTREAM_INVALID_PAYLOAD',
+            message: parseErr.message,
+            userMessage: 'NASA FIRMS devolvió un formato CSV inválido o incompleto.',
+            httpStatus: 502,
+            retryable: true,
+            source: `NASA FIRMS (${source})`,
+          });
+        }
+        throw parseErr;
+      }
     }),
   );
 

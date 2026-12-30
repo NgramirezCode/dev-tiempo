@@ -111,6 +111,11 @@ export async function handleWildfireRequest(
         }
       : null;
 
+    const firmsRejectedReason =
+      firmsOutcome.status === 'rejected' && firmsOutcome.reason instanceof BffError
+        ? firmsOutcome.reason.userMessage
+        : null;
+
     const snapshot = WildfireSnapshotSchema.parse(
       evaluateWildfireRisk({
         location,
@@ -122,7 +127,8 @@ export async function handleWildfireRequest(
           configStatus === 'MISSING_CONFIG'
             ? firmsFeed?.messageEs
             : !firmsAvailable
-              ? 'No pudimos consultar los focos satelitales NASA FIRMS en este momento; se muestra el peligro meteorológico 30-30-30 y humo.'
+              ? (firmsRejectedReason ??
+                'No pudimos consultar los focos satelitales NASA FIRMS en este momento; se muestra el peligro meteorológico 30-30-30 y humo.')
               : null,
         smoke: smokeInput,
         attributions,
@@ -141,10 +147,17 @@ export async function handleWildfireRequest(
       env.firmsMapKey,
     );
 
+    const isFirmsDegraded = !firmsAvailable;
+    const cachePolicy = isFirmsDegraded
+      ? null
+      : firmsFeed?.status === 'degraded'
+        ? { sMaxAgeSeconds: 60, staleWhileRevalidateSeconds: 0 }
+        : CACHE_POLICIES.wildfire;
+
     return createJsonResponse(request, snapshot, {
       status: 200,
-      cachePolicy: configStatus === 'OK' ? CACHE_POLICIES.wildfire : null,
-      noStore: configStatus === 'MISSING_CONFIG',
+      cachePolicy,
+      noStore: isFirmsDegraded,
       env,
     });
   } catch (err) {
